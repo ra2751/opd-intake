@@ -1,0 +1,116 @@
+# BUILD_PLAN.md — OPD Intake & Routing System
+
+Deadline: **Sunday 6 Dec 2026** (meeting Monday 7 Dec). Budget: tonight + 4 days × 3–4 h ≈ 14–18 h.
+Put this file in `docs/`. Give Claude Code one task at a time:
+
+> "Read CLAUDE.md and docs/BUILD_PLAN.md. Do task T<n>. Restate the acceptance criteria first, then build, then show me the evidence for each criterion."
+
+Commit after every task (`T<n>: <title>`). If a day runs late, use the cut list at the bottom. Never skip tests or the red-flag rules.
+
+Scope already cut: English only (i18n structure kept), staff console merged into the manager view, governance tab = cost, quality, safety + kill switch, golden set of 100 cases, Presidio pattern recognisers only.
+
+---
+
+## Wed 2 Dec (tonight) — Accounts + scaffold
+
+### T0 Accounts and keys (30 min, you, not Claude Code)
+- GitHub repo `opd-intake` (private). Supabase project in the Mumbai region. Vercel and Render accounts linked to GitHub. Langfuse Cloud project. Gemini API key (Google AI Studio). Anthropic key (already have).
+- Store keys in a local `.env` only (never commit).
+- **Accept:** every variable in CLAUDE.md §10 has a value locally.
+
+### T1 Repo scaffold + CI (45 min)
+- Monorepo per CLAUDE.md §4; uv project for `services/api`; Vite React TS app in `apps/web`; `.env.example`; README.
+- `ci.yml`: ruff, mypy, pytest, eslint, tsc on every push.
+- **Accept:** CI green on GitHub; `uvicorn` serves `GET /health`; `npm run dev` shows the app shell.
+
+---
+
+## Thu 3 Dec — Data, simulated HIS, safety rules
+
+### T2 Database schema + migrations (40 min)
+- Alembic migrations for the `his` and `app` schemas (CLAUDE.md §5) against Supabase.
+- **Accept:** `alembic upgrade head` runs clean; the app role cannot UPDATE or DELETE `audit_log`.
+
+### T3 Synthetic data generator + seed (60 min)
+- 1 hospital, 8 routing targets, ~25 doctors with weekly rosters, ~5,000 patients (Faker `en_IN`, regional name mix, +91 phones, Bengaluru localities), 6 months of appointments with outcomes, one "today" queue.
+- No-show outcome generated from a known formula (lead time, prior no-shows, day of week, distance band, reminder) plus noise, so the model has real signal.
+- Public reference figures (OPD volume, consult time, no-show rate) recorded with source links in `data/generators/README.md`.
+- **Accept:** `seed --seed 42` is reproducible (same counts and checksums twice); sanity checks pass (no double-booked slots, ages 1–95, plausible sex mix).
+
+### T4 Simulated HIS API + adapter (45 min)
+- FHIR R4-style endpoints under `/his` (CLAUDE.md §6), backed by schema `his`.
+- `his_adapter/` client with tool-shaped functions: `get_patient`, `create_patient`, `find_slots`, `book_appointment`, `update_appointment` (the future MCP tool list).
+- **Accept:** adapter tests book and cancel a slot over HTTP; booking a taken slot returns a clean 409.
+
+### T5 Red-flag rules engine (40 min)
+- `red_flags.yaml` (id, description, patterns, version). Rule families: chest pain with arm/jaw spread or breathlessness; sudden one-sided weakness, face droop or speech difficulty; sudden worst-ever headache; ongoing seizure; severe breathing difficulty; loss of consciousness; heavy bleeding. Header: "not clinically validated — demo only".
+- **Accept:** every rule has positive and negative tests, including synonyms and common typos; runs in < 10 ms.
+
+---
+
+## Fri 4 Dec — Agent, evals, ML
+
+### T6 Question bank + golden set (45 min)
+- ~10 questions per routing target in YAML (id, text, tap options, which targets it separates).
+- 100 golden cases in JSONL: 60 normal, 20 red-flag, 20 ambiguous; each with age, sex, complaint, scripted answers, expected target, expected top-2, expected red-flag.
+- **Accept:** schema validation passes; class balance printed; you review 15 random cases.
+
+### T7 LLM gateway (40 min)
+- LiteLLM wrapper: Gemini Flash default, Claude fallback, retry once, 8 s timeout, per-session call cap and token budget, Presidio redaction before send, cost in ₹ (LiteLLM cost × `USD_INR_RATE`), Langfuse trace with prompt version, row in `ai_session_metrics`.
+- **Accept:** tests prove name and phone never reach the provider payload; cap exceeded raises a typed error; fallback tested with a mocked failure.
+
+### T8 LangGraph agent + intake API (75 min)
+- Graph per CLAUDE.md §7 with Postgres checkpointer; intake endpoints; fixed-questionnaire fallback; kill switch honoured.
+- **Accept:** end-to-end test drives 3 scripted patients (normal, red-flag, ambiguous); no LLM call after a red-flag trigger; ≤ 8 LLM calls per session; doctor card has only the allowed fields.
+
+### T9 Eval suite + CI gate (45 min)
+- Replay all 100 golden cases with scripted answers; six gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
+- CI job `evals` runs on main and blocks deploy on failure.
+- **Accept:** report shows all six metrics against gates; a deliberately broken prompt makes CI fail.
+
+### T10 No-show model (30 min)
+- Logistic regression; time-based train/test split; AUC, Brier score, reliability plot; coefficients as plain-language reasons; `docs/model_card_noshow.md`; risk score stored on appointments.
+- **Accept:** AUC and Brier reported; top-3 reasons shown for high-risk appointments; model version logged.
+
+---
+
+## Sat 5 Dec — React app
+
+### T11 Frontend foundation + kiosk (120 min)
+- Design tokens, Tailwind + shadcn/ui, i18n scaffold (English), layout shells, API client.
+- Kiosk: language (English only active) → check-in → consent → body map + complaint → questions (tap options) → emergency screen → summary confirm → token + slot + QR.
+- **Accept:** full kiosk path works against the local API; touch targets ≥ 48 px; no layout break at 1080×1920 portrait and 1366×768; keyboard and screen-reader basics pass.
+
+### T12 Auth + console + doctor view (120 min)
+- Supabase Auth with roles and route guards.
+- Combined console: live queue (polling 5 s), accept/override with reason, red-flag alert banner, KPI cards (wait time, doctor minutes per consult baseline vs kiosk, no-show rate, correct allocation, staff feedback widget), AI Governance tab (cost: ₹/session p50/p95, daily spend, AI cost vs ₹10 price; quality: eval history, override rate, cap-hit rate; safety: red-flag triggers, recall gate; kill switch and model switch, audited).
+- Doctor view: next-patient card.
+- **Accept:** each role sees only its views; override and kill switch write `audit_log`; every number traces to a table.
+
+---
+
+## Sun 6 Dec — Deploy, governance pack, demo
+
+### T13 Deploy + CD (75 min)
+- Render (API, Docker), Vercel (web), Supabase; secrets in platform env vars; `deploy.yml` deploys only after CI + evals pass; CORS locked to the Vercel domain.
+- **Accept:** public URLs work end to end; a push with a failing test does not deploy.
+
+### T14 Governance pack (30 min)
+- `system_card.md`, `risk_register.md`, `runbook.md` (incident + kill switch), DPDP consent text, data sheet for the synthetic data.
+- **Accept:** each control in the design doc's governance table points to an artefact or code path.
+
+### T15 Demo script + dry run (45 min)
+- 10–12 minute path: problem (1 min) → kiosk normal patient (2) → red-flag patient (1) → staff override (1) → doctor card (1) → KPIs (1.5) → governance tab + eval report (2) → roadmap: clinical module, MCP, Hindi/voice, real HIS adapters, GCP (1.5).
+- Warm Render and Supabase 10 minutes before; local run as backup; screen recording as last resort.
+- **Accept:** two timed dry runs under 12 minutes with no errors.
+
+---
+
+## Cut list (in this order, if behind)
+
+1. No-show model wired into booking → show model card and offline results only.
+2. Doctor view → show the doctor card inside the console.
+3. Model switch → keep the kill switch only.
+4. Eval CI gate on deploy → run evals manually and show the report.
+
+Never cut: red-flag rules + tests, PII redaction, caps, audit log, the eval report.
