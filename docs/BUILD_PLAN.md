@@ -78,6 +78,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - Replay all 102 golden cases with scripted answers; gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
 - Report routing accuracy per routing target (top-1 and top-2), not only overall; the golden set is not balanced across targets.
 - Report the holdout FA rate separately (see T6), and list the known, accepted false alarms with their reasons (`ACCEPTED_HOLDOUT_FALSE_ALARMS` in `app/questions/golden.py`: H-04 negation, H-11 past event; accepted for v1 because recall comes first and staff clear false alarms). They still count in the rate.
+- Report latency p50 and p95 per model (Gemini primary, Claude fallback), not only overall. If Gemini p95 > 3 s, stop and show the owner the options (a lighter Gemini model, or Claude as primary) before changing anything.
 - CI job `evals` runs on main and blocks deploy on failure.
 - **Accept:** report shows every CLAUDE.md §8 metric against its gate, plus per-target accuracy and the holdout FA rate; a deliberately broken prompt makes CI fail.
 
@@ -92,6 +93,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 ### T11 Frontend foundation + kiosk (120 min)
 - Design tokens, Tailwind + shadcn/ui, i18n scaffold (English), layout shells, API client.
 - Kiosk: language (English only active) → check-in → consent → body map + complaint → questions (tap options) → emergency screen → summary confirm → token + slot + QR.
+- Complaint box helper text: "Please don't type names of people" (risk R-01 in `docs/risk_register.md`: names the system was not told about cannot be redacted).
 - **Accept:** full kiosk path works against the local API; touch targets ≥ 48 px; no layout break at 1080×1920 portrait and 1366×768; keyboard and screen-reader basics pass.
 
 ### T12 Auth + console + doctor view (120 min)

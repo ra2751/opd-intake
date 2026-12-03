@@ -23,7 +23,7 @@ def _update(session_id: UUID, **overrides: object) -> MetricsUpdate:
         "llm_calls": 1,
         "tokens_in": 100,
         "tokens_out": 20,
-        "cost_inr": 0.0125,
+        "cost_inr": 0.012345,
         "latency_ms": 900,
         "fallback_used": False,
         "cap_hit": False,
@@ -54,7 +54,7 @@ def test_metrics_accumulate_per_session(test_database_url: str) -> None:
                         llm_calls=3,
                         tokens_in=50,
                         tokens_out=10,
-                        cost_inr=0.0025,
+                        cost_inr=0.000939,
                         latency_ms=1500,
                         fallback_used=True,
                     )
@@ -84,7 +84,8 @@ def test_metrics_accumulate_per_session(test_database_url: str) -> None:
                     ).one()
                 assert row.model == "anthropic/claude-haiku-5-5"  # a NULL model keeps the last
                 assert (row.llm_calls, row.tokens_in, row.tokens_out) == (4, 150, 30)
-                assert float(row.cost_inr) == pytest.approx(0.015)
+                # 6 decimal places are kept (migration 0006): 0.012345 + 0.000939
+                assert str(row.cost_inr) == "0.013284"
                 assert row.latency_ms_max == 1500
                 assert row.fallback_used is True and row.cap_hit is True
                 assert (row.prompt_version, row.rules_version) == ("smoke.v1", "3")
