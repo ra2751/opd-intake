@@ -12,6 +12,7 @@ from app.agent import schemas
 from app.agent.questionnaire import (
     FIXED_QUESTIONS,
     FOLLOW_UP_GENERAL_SCREEN,
+    MAX_CANDIDATES,
     candidates,
     fixed_questions,
     follow_up_screen,
@@ -85,7 +86,8 @@ def test_cardiology_follow_up_screen_includes_its_own_red_flag_questions() -> No
 
 def test_candidates_skip_asked_questions_and_follow_the_probabilities() -> None:
     offered = candidates(BANK, ["ca_01"], {"CARDIO": 0.9, "GM": 0.1}, "chest")
-    assert "ca_01" not in [q.id for q in offered] and len(offered) == 10
+    assert MAX_CANDIDATES == 6
+    assert "ca_01" not in [q.id for q in offered] and len(offered) == MAX_CANDIDATES
     assert all("CARDIO" in q.separates for q in offered[:5])
 
 
@@ -108,3 +110,10 @@ def _visit(days: int, status: str = "fulfilled", target: str = "GM") -> VisitVie
 )
 def test_follow_up_target(visits: list[VisitView], expected: str | None) -> None:
     assert follow_up_target(visits, TODAY) == expected
+
+
+@pytest.mark.parametrize(("area", "red_flag_question"), [("chest", "ca_09"), ("head", "nh_08")])
+def test_short_candidate_list_keeps_the_red_flag_questions(
+    area: str, red_flag_question: str
+) -> None:
+    assert red_flag_question in [q.id for q in candidates(BANK, [], None, area)]

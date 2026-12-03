@@ -78,7 +78,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - Replay all 107 golden cases (including the 5 prompt-injection cases) with scripted answers; gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
 - Report routing accuracy per routing target (top-1 and top-2), not only overall; the golden set is not balanced across targets.
 - Report the holdout FA rate separately (see T6), and list the known, accepted false alarms with their reasons (`ACCEPTED_HOLDOUT_FALSE_ALARMS` in `app/questions/golden.py`: H-04 negation, H-11 past event; accepted for v1 because recall comes first and staff clear false alarms). They still count in the rate.
-- Report latency p50 and p95 per model (Gemini primary, Claude fallback), not only overall. If Gemini p95 > 3 s, stop and show the owner the options (a lighter Gemini model, or Claude as primary) before changing anything.
+- Report latency p50 and p95 per model (Claude Haiku 5.5 primary, GPT-6 Luna fallback), not only overall. If the primary's p95 > 3 s, stop and show the owner the options before changing anything.
 - CI job `evals` runs on main and blocks deploy on failure.
 - **Accept:** report shows every CLAUDE.md §8 metric against its gate, plus per-target accuracy and the holdout FA rate; a deliberately broken prompt makes CI fail.
 

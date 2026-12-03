@@ -9,9 +9,17 @@ from uuid import uuid4
 
 import litellm
 import pytest
+from litellm.exceptions import InternalServerError, RateLimitError
 from litellm.exceptions import Timeout as LiteLLMTimeout
 
-from app.config import FALLBACK_MODEL, PRIMARY_MODEL, LangfuseSettings, LLMSettings
+from app.config import (
+    FALLBACK_MODEL,
+    GEMINI_MODEL,
+    PRIMARY_MODEL,
+    ConfigError,
+    LangfuseSettings,
+    LLMSettings,
+)
 from app.llm.gateway import (
     CallCapExceeded,
     Gateway,
@@ -25,10 +33,20 @@ from app.llm.prompts import load_prompt
 from app.llm.redaction import KnownPII
 from app.llm.tracing import LangfuseTracer
 
-SETTINGS = LLMSettings(gemini_api_key="g-test", anthropic_api_key="a-test", usd_inr_rate=85.0)
+SETTINGS = LLMSettings(anthropic_api_key="a-test", openai_api_key="o-test", usd_inr_rate=85.0)
 FAST = LLMSettings(
-    gemini_api_key="g-test", anthropic_api_key="a-test", usd_inr_rate=85.0, timeout_s=0.05
+    anthropic_api_key="a-test", openai_api_key="o-test", usd_inr_rate=85.0, timeout_s=0.05
 )
+
+
+def _rate_limited() -> Exception:
+    return RateLimitError("429", llm_provider="anthropic", model=PRIMARY_MODEL)
+
+
+def _server_error() -> Exception:
+    return InternalServerError("500", llm_provider="anthropic", model=PRIMARY_MODEL)
+
+
 PROMPT = load_prompt("smoke", 1)
 PII = KnownPII(name="Ramesh Kumar", phone="+91 98450 12345", locality="Jayanagar")
 PII_TEXT = (
@@ -141,7 +159,7 @@ def test_name_phone_and_locality_never_reach_the_provider_payload() -> None:
 
 
 def test_pii_is_redacted_on_fallback_attempts_too() -> None:
-    provider = FakeProvider(RuntimeError("down"), RuntimeError("down"), "ok")
+    provider = FakeProvider(_server_error(), _server_error(), "ok")
     _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, PII_TEXT, pii=PII))
     assert len(provider.calls) == 3
     for call in provider.calls:
@@ -150,9 +168,9 @@ def test_pii_is_redacted_on_fallback_attempts_too() -> None:
 
 
 def test_each_provider_gets_its_own_key() -> None:
-    provider = FakeProvider(RuntimeError("down"), RuntimeError("down"), "ok")
+    provider = FakeProvider(_server_error(), _server_error(), "ok")
     _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, "cough"))
-    assert [c["api_key"] for c in provider.calls] == ["g-test", "g-test", "a-test"]
+    assert [c["api_key"] for c in provider.calls] == ["a-test", "a-test", "o-test"]
 
 
 # ---- caps raise typed errors ----------------------------------------------------------------
@@ -180,7 +198,7 @@ def test_ninth_call_in_a_session_is_refused() -> None:
 
 
 def test_cap_reached_during_retries_raises_cap_error_not_unavailable() -> None:
-    provider = FakeProvider(RuntimeError("down"), RuntimeError("down"))
+    provider = FakeProvider(_server_error(), _server_error())
     session = SessionBudget(uuid4(), max_calls=2)
     with pytest.raises(CallCapExceeded):
         _run(_gateway(provider).complete(session, PROMPT, "cough"))
@@ -206,38 +224,62 @@ def test_tokens_accumulate_against_the_budget() -> None:
 # ---- retry and fallback ---------------------------------------------------------------------
 
 
-def test_primary_retried_once_then_succeeds_without_fallback() -> None:
-    provider = FakeProvider(RuntimeError("blip"), "ok")
+def test_plan_is_haiku_then_gpt_luna_with_a_5_second_timeout() -> None:
+    assert (PRIMARY_MODEL, FALLBACK_MODEL) == ("anthropic/claude-haiku-5-5", "openai/gpt-6-luna")
+    assert SETTINGS.timeout_s == 5.0
+
+
+@pytest.mark.parametrize("error", [_rate_limited, _server_error], ids=["429", "500"])
+def test_a_fast_error_is_retried_once_on_the_same_model(error: Any) -> None:
+    provider = FakeProvider(error(), "ok")
     result = _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, "cough"))
     assert provider.models == [PRIMARY_MODEL, PRIMARY_MODEL]
     assert result.fallback_used is False and result.model == PRIMARY_MODEL
 
 
-def test_falls_back_to_claude_after_primary_fails_twice() -> None:
-    provider = FakeProvider(RuntimeError("down"), LiteLLMTimeout("t", PRIMARY_MODEL, "gemini"))
+def test_two_fast_errors_move_to_the_fallback() -> None:
+    provider = FakeProvider(_rate_limited(), _server_error(), "ok")
     metrics = FakeMetrics()
     result = _run(
         _gateway(provider, metrics=metrics).complete(SessionBudget(uuid4()), PROMPT, "cough")
     )
-    assert provider.models == [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL]
-    assert result.fallback_used is True and result.model == FALLBACK_MODEL
     assert result.attempts == (PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL)
+    assert result.fallback_used is True and result.model == FALLBACK_MODEL
     assert metrics.updates[-1].llm_calls == 3 and metrics.updates[-1].fallback_used is True
 
 
-def test_hard_timeout_counts_as_a_failure_and_falls_back() -> None:
-    provider = FakeProvider("slow", "slow", "ok")
+def test_a_provider_timeout_goes_straight_to_the_fallback() -> None:
+    provider = FakeProvider(LiteLLMTimeout("t", PRIMARY_MODEL, "anthropic"))
+    result = _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, "cough"))
+    assert result.attempts == (PRIMARY_MODEL, FALLBACK_MODEL)
+
+
+def test_the_hard_timeout_goes_straight_to_the_fallback() -> None:
+    provider = FakeProvider("slow", "ok")
     result = _run(_gateway(provider, settings=FAST).complete(SessionBudget(uuid4()), PROMPT, "x"))
-    assert result.model == FALLBACK_MODEL
+    assert result.attempts == (PRIMARY_MODEL, FALLBACK_MODEL)
     assert all(c["timeout"] == FAST.timeout_s for c in provider.calls)
 
 
+def test_any_other_error_goes_straight_to_the_fallback() -> None:
+    provider = FakeProvider(RuntimeError("bad request"))
+    result = _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, "x"))
+    assert result.attempts == (PRIMARY_MODEL, FALLBACK_MODEL)
+
+
+def test_the_fallback_also_gets_one_retry_after_a_fast_error() -> None:
+    provider = FakeProvider(RuntimeError("down"), _rate_limited(), "ok")
+    result = _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, "x"))
+    assert result.attempts == (PRIMARY_MODEL, FALLBACK_MODEL, FALLBACK_MODEL)
+
+
 def test_all_attempts_fail_raises_llm_unavailable() -> None:
-    provider = FakeProvider(RuntimeError("a"), RuntimeError("b"), RuntimeError("c"))
+    provider = FakeProvider(*[_server_error() for _ in range(4)])
     metrics = FakeMetrics()
     with pytest.raises(LLMUnavailable):
         _run(_gateway(provider, metrics=metrics).complete(SessionBudget(uuid4()), PROMPT, "x"))
-    assert metrics.updates[-1].llm_calls == 3
+    assert provider.models == [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL, FALLBACK_MODEL]
+    assert metrics.updates[-1].llm_calls == 4
     assert metrics.updates[-1].fallback_used is True
     assert metrics.updates[-1].cap_hit is False
 
@@ -370,31 +412,43 @@ def test_langfuse_observation_carries_cost_in_rupees_and_prompt_version() -> Non
 # ---- empty replies and provider parameters --------------------------------------------------
 
 
-def test_empty_reply_counts_as_failure_and_its_billed_usage_is_kept() -> None:
+def test_empty_reply_goes_to_the_fallback_and_its_billed_usage_is_kept() -> None:
     provider = FakeProvider("empty", "ok")
     metrics = FakeMetrics()
     session = SessionBudget(uuid4())
     result = _run(_gateway(provider, metrics=metrics).complete(session, PROMPT, "cough"))
     assert result.text == "OK"
-    assert provider.models == [PRIMARY_MODEL, PRIMARY_MODEL]
+    assert provider.models == [PRIMARY_MODEL, FALLBACK_MODEL]
     update = metrics.updates[-1]
     assert (update.llm_calls, update.tokens_in, update.tokens_out) == (2, 69, 20)
     assert update.cost_inr == pytest.approx(0.17)  # two billed replies at $0.001 each
     assert session.tokens == 89
 
 
-def test_empty_replies_everywhere_raise_llm_unavailable() -> None:
-    provider = FakeProvider("empty", "empty", "empty")
+def test_empty_replies_from_both_models_raise_llm_unavailable() -> None:
+    provider = FakeProvider("empty", "empty")
     metrics = FakeMetrics()
     with pytest.raises(LLMUnavailable):
         _run(_gateway(provider, metrics=metrics).complete(SessionBudget(uuid4()), PROMPT, "x"))
-    assert metrics.updates[-1].tokens_out == 51
+    assert provider.models == [PRIMARY_MODEL, FALLBACK_MODEL]
+    assert metrics.updates[-1].tokens_out == 34
 
 
-def test_gemini_gets_lowest_thinking_setting_and_claude_gets_none() -> None:
-    provider = FakeProvider(RuntimeError("down"), RuntimeError("down"), "ok")
+def test_each_provider_gets_its_thinking_turned_off() -> None:
+    provider = FakeProvider(RuntimeError("down"), "ok")
     _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, "cough"))
-    assert [c.get("reasoning_effort") for c in provider.calls] == ["none", "none", None]
+    claude, luna = provider.calls
+    assert claude["thinking"] == {"type": "disabled"} and "reasoning_effort" not in claude
+    assert luna["reasoning_effort"] == "none" and "thinking" not in luna
+    gemini = FakeProvider()
+    settings = LLMSettings(gemini_api_key="g-test", usd_inr_rate=85.0, primary_model=GEMINI_MODEL)
+    _run(_gateway(gemini, settings=settings).complete(SessionBudget(uuid4()), PROMPT, "x"))
+    assert gemini.calls[0]["reasoning_effort"] == "none"
+
+
+def test_a_missing_key_for_a_configured_model_is_an_error() -> None:
+    with pytest.raises(ConfigError, match="OPENAI_API_KEY"):
+        LLMSettings(anthropic_api_key="a", usd_inr_rate=85.0).api_key_for(FALLBACK_MODEL)
 
 
 def test_a_reply_the_validator_rejects_counts_as_a_failed_attempt() -> None:
@@ -403,7 +457,7 @@ def test_a_reply_the_validator_rejects_counts_as_a_failed_attempt() -> None:
 
     def validate(raw: str) -> str:
         seen.append(raw)
-        if len(seen) < 3:
+        if len(seen) < 2:
             raise ValueError("not the fixed schema")
         return raw.lower()
 
@@ -413,9 +467,9 @@ def test_a_reply_the_validator_rejects_counts_as_a_failed_attempt() -> None:
             SessionBudget(uuid4()), PROMPT, "cough", validate=validate
         )
     )
-    assert provider.models == [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL]
+    assert provider.models == [PRIMARY_MODEL, FALLBACK_MODEL]  # no retry on the same model
     assert result.parsed == "ok" and result.fallback_used is True
-    assert metrics.updates[-1].llm_calls == 3 and metrics.updates[-1].tokens_in == 60
+    assert metrics.updates[-1].llm_calls == 2 and metrics.updates[-1].tokens_in == 40
 
 
 def test_all_replies_rejected_raises_llm_unavailable() -> None:

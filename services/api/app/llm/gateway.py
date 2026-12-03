@@ -4,10 +4,16 @@ Per call:
 1. Redact PII from the user text (rule 4). Only the redacted text is sent or traced.
 2. Check the session caps before every provider attempt (rule 6): at most 8 provider calls and
    a token budget. Exceeding either raises a typed error and records cap_hit.
-3. Attempt order (rule 7): primary model, primary again (retry once), then the fallback model.
-   Each attempt has a hard timeout (8 s). An error, a timeout, an empty reply, or a reply that the
-   caller's `validate` function rejects (output guardrails) counts as a failed attempt. If all
-   fail, raise LLMUnavailable so the caller can use the fixed questionnaire.
+3. Attempt order (rule 7): the primary model, then the fallback model (a different provider).
+   Each attempt has a hard timeout (5 s). What happens after a failed attempt:
+   - a fast provider error (rate limit, server error, dropped connection): retry the same model
+     once;
+   - a timeout: go straight to the fallback model (no retry on the slow provider);
+   - an empty reply, a reply the caller's `validate` function rejects (output guardrails), or any
+     other error: go straight to the fallback model (a model that broke the rules on this input
+     is likely to do it again; the other provider is the better second chance).
+   So at most 4 attempts (2 per model). If all fail, raise LLMUnavailable so the caller can use
+   the fixed questionnaire.
 4. Cost in rupees: LiteLLM's USD cost times USD_INR_RATE.
 5. Trace with the prompt version (Langfuse) and upsert app.ai_session_metrics.
 
@@ -29,6 +35,7 @@ from uuid import UUID
 # Use the price list bundled with LiteLLM: no network fetch at import, and costs are reproducible.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 import litellm  # noqa: E402
+from litellm import exceptions as provider_errors  # noqa: E402
 
 from app.config import LLMSettings  # noqa: E402
 from app.llm.prompts import Prompt  # noqa: E402
@@ -39,14 +46,24 @@ litellm.suppress_debug_info = True
 log = logging.getLogger(__name__)
 
 MAX_CALLS_PER_SESSION: Final[int] = 8
+TRIES_PER_MODEL: Final[int] = 2  # the second try only after a fast provider error
 TOKEN_BUDGET_PER_SESSION: Final[int] = 12_000
 DEFAULT_MAX_OUTPUT_TOKENS: Final[int] = 400
 _CHARS_PER_TOKEN: Final[int] = 4  # rough estimate for the pre-call budget check
 
-# Gemini 3.x Flash always thinks, and its thinking tokens count against max_tokens. In LiteLLM
-# 1.112.1, reasoning_effort="none" maps to thinkingLevel "low" with thoughts not returned: the
-# cheapest and fastest setting. Other providers get no extra parameters.
+# Hidden "thinking" tokens count against max_tokens. When the model thinks for long, the JSON
+# reply is cut off (finish_reason=length) and arrives empty or half-written.
+# - Claude Haiku 5.5 thinks by default (adaptive, effort "medium"). thinking={"type": "disabled"}
+#   turns it off; the API allows that at effort "high" or below. LiteLLM 1.112.1 passes it through
+#   unchanged (checked offline).
+# - OpenAI GPT-6 Luna is a reasoning model; reasoning_effort="none" turns reasoning off (LiteLLM
+#   1.112.1 accepts it for gpt-6-luna; "minimal" is rejected).
+# - Gemini 3.x Flash always thinks. reasoning_effort="none" maps to thinkingLevel "low" with
+#   thoughts not returned: its cheapest and fastest setting.
+# Other providers get no extra parameters.
 _PROVIDER_PARAMS: Final[dict[str, dict[str, Any]]] = {
+    "anthropic/": {"thinking": {"type": "disabled"}},
+    "openai/": {"reasoning_effort": "none"},
     "gemini/": {"reasoning_effort": "none"},
 }
 
@@ -73,6 +90,23 @@ class EmptyReply(LLMError):
 
 class InvalidReply(LLMError):
     """The reply failed the caller's output checks (format, values or content)."""
+
+
+# Quick failures worth one more try on the same provider. Checked after timeouts, because
+# litellm.Timeout is a kind of APIConnectionError.
+_TIMEOUTS: Final = (TimeoutError, provider_errors.Timeout)
+_FAST_ERRORS: Final = (
+    provider_errors.RateLimitError,
+    provider_errors.InternalServerError,
+    provider_errors.ServiceUnavailableError,
+    provider_errors.BadGatewayError,
+    provider_errors.APIConnectionError,
+)
+
+
+def retry_same_model(exc: BaseException) -> bool:
+    """True for a fast provider error (one retry); False means move to the next model."""
+    return not isinstance(exc, _TIMEOUTS) and isinstance(exc, _FAST_ERRORS)
 
 
 @dataclass
@@ -234,7 +268,7 @@ class Gateway:
     ) -> LLMResult:
         """Send one prompt. `models` overrides the attempt plan (each model tried once).
 
-        `validate` checks each reply; if it raises, that attempt failed and the next one runs.
+        `validate` checks each reply; if it raises, that attempt failed and the next model runs.
         """
         redaction = redact(user_text, pii)
         messages = (
@@ -242,75 +276,88 @@ class Gateway:
             {"role": "user", "content": redaction.text},
         )
         plan = list(models) if models else self._default_plan()
+        tries_per_model = 1 if models else TRIES_PER_MODEL
         estimate = (len(prompt.text) + len(redaction.text)) // _CHARS_PER_TOKEN + max_tokens
         attempts: list[str] = []
         spend = _Spend()
         last_error: BaseException | None = None
 
         for model in plan:
-            if session.calls >= session.max_calls:
-                await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=True)
-                raise CallCapExceeded(f"session reached {session.max_calls} LLM calls")
-            if session.tokens + estimate > session.token_budget:
-                await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=True)
-                raise TokenBudgetExceeded(
-                    f"session token budget {session.token_budget} would be exceeded"
-                )
-            session.calls += 1
-            attempts.append(model)
-            started = time.perf_counter()
-            try:
-                async with asyncio.timeout(self._settings.timeout_s):
-                    response = await self._completion(
-                        model=model,
-                        messages=[dict(m) for m in messages],
-                        api_key=self._settings.api_key_for(model),
-                        timeout=self._settings.timeout_s,
-                        max_tokens=max_tokens,
-                        num_retries=0,
-                        **provider_params(model),
-                        **({"response_format": response_format} if response_format else {}),
+            for try_no in range(1, tries_per_model + 1):
+                if session.calls >= session.max_calls:
+                    await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=True)
+                    raise CallCapExceeded(f"session reached {session.max_calls} LLM calls")
+                if session.tokens + estimate > session.token_budget:
+                    await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=True)
+                    raise TokenBudgetExceeded(
+                        f"session token budget {session.token_budget} would be exceeded"
                     )
-            except Exception as exc:  # any provider failure: retry once, then fall back
-                last_error = exc
-                log.warning("LLM attempt failed: model=%s error=%s", model, type(exc).__name__)
-                continue
-            latency_ms = int((time.perf_counter() - started) * 1000)
-            reply = self._read(model, response)
-            session.tokens += reply.tokens_in + reply.tokens_out
-            spend.add(reply)
-            if not reply.text.strip():
-                last_error = EmptyReply(f"{model} returned no text")
-                log.warning("LLM attempt failed: model=%s error=EmptyReply", model)
-                continue
-            parsed: object = None
-            if validate is not None:
+                session.calls += 1
+                attempts.append(model)
+                started = time.perf_counter()
                 try:
-                    parsed = validate(reply.text)
-                except Exception as exc:  # output guardrail: treat like a provider failure
-                    last_error = InvalidReply(f"{model}: {exc}")
-                    log.warning("LLM attempt failed: model=%s error=InvalidReply", model)
-                    continue
-            return await self._finish(
-                session,
-                prompt,
-                model,
-                attempts,
-                plan,
-                messages,
-                redaction.entities,
-                reply,
-                spend,
-                latency_ms,
-                parsed,
-            )
+                    async with asyncio.timeout(self._settings.timeout_s):
+                        response = await self._completion(
+                            model=model,
+                            messages=[dict(m) for m in messages],
+                            api_key=self._settings.api_key_for(model),
+                            timeout=self._settings.timeout_s,
+                            max_tokens=max_tokens,
+                            num_retries=0,
+                            **provider_params(model),
+                            **({"response_format": response_format} if response_format else {}),
+                        )
+                except Exception as exc:  # any provider failure
+                    last_error = exc
+                    retry = retry_same_model(exc) and try_no < tries_per_model
+                    log.warning(
+                        "LLM attempt failed: model=%s error=%s next=%s",
+                        model,
+                        type(exc).__name__,
+                        "retry" if retry else "next model",
+                    )
+                    if retry:
+                        continue
+                    break
+                latency_ms = int((time.perf_counter() - started) * 1000)
+                reply = self._read(model, response)
+                session.tokens += reply.tokens_in + reply.tokens_out
+                spend.add(reply)
+                if not reply.text.strip():
+                    last_error = EmptyReply(f"{model} returned no text")
+                    log.warning(
+                        "LLM attempt failed: model=%s error=EmptyReply next=next model", model
+                    )
+                    break
+                parsed: object = None
+                if validate is not None:
+                    try:
+                        parsed = validate(reply.text)
+                    except Exception as exc:  # output guardrail: move to the next model
+                        last_error = InvalidReply(f"{model}: {exc}")
+                        log.warning(
+                            "LLM attempt failed: model=%s error=InvalidReply next=next model", model
+                        )
+                        break
+                return await self._finish(
+                    session,
+                    prompt,
+                    model,
+                    attempts,
+                    plan,
+                    messages,
+                    redaction.entities,
+                    reply,
+                    spend,
+                    latency_ms,
+                    parsed,
+                )
 
         await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=False)
         raise LLMUnavailable(f"all LLM attempts failed: {attempts}") from last_error
 
     def _default_plan(self) -> list[str]:
-        primary = self._settings.primary_model
-        return [primary, primary, self._settings.fallback_model]
+        return [self._settings.primary_model, self._settings.fallback_model]
 
     def _read(self, model: str, response: Any) -> _Reply:
         text = response.choices[0].message.content or ""

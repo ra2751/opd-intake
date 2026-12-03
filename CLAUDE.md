@@ -24,7 +24,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 4. **No PII to the LLM.** Only age, sex and symptom text reach the LLM, after Presidio redaction. Names, phones and addresses never enter a prompt or a trace.
 5. **All LLM calls go through `app/llm/gateway.py`** (LiteLLM). Never import a provider SDK anywhere else.
 6. **Hard caps per session:** max 6 follow-up questions (5 from bank + 1 free-form), max 8 LLM calls, token budget enforced in the gateway. Early stop when top department probability ≥ 0.80. Cap hit with low confidence → route to General Medicine and flag for staff review.
-7. **Never dead-end the kiosk.** On LLM error: retry once → fall back to Claude → fall back to the fixed questionnaire.
+7. **Never dead-end the kiosk.** Each LLM attempt has a 5 s timeout. A fast error (rate limit, server error) gets one retry on the same model; a timeout, an empty reply or a reply that fails the schema goes straight to the fallback model (another provider); if that also fails → the fixed questionnaire.
 8. **Prompts are files**, in `services/api/app/prompts/` with a version in the filename (e.g. `next_question.v1.md`). Every LLM call logs the prompt version.
 9. **Every task ends with tests passing** and `ruff`, `mypy`, `eslint`, `tsc` clean.
 10. **Database safety.** By default, Alembic and tests use TEST_DATABASE_URL (local Docker). Supabase DATABASE_URL is used only when the command is run with the explicit setting MIGRATE_TARGET=supabase. Never run a downgrade against Supabase.
@@ -36,7 +36,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 | Frontend | React + Vite + TypeScript (strict), Tailwind CSS, shadcn/ui, TanStack Query, Recharts, react-i18next (English now, Hindi stretch) |
 | Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic, httpx (HIS adapter client) |
 | Agent | LangGraph (single state machine, Postgres checkpointer in schema `agent`, via psycopg) |
-| LLM | LiteLLM; primary `gemini/gemini-3.8-flash`, fallback `anthropic/claude-haiku-5-5` (pinned in `app/config.py`; confirmed by one real call each, 2026-12-03) |
+| LLM | LiteLLM; primary `anthropic/claude-haiku-5-5` (thinking off), fallback `openai/gpt-6-luna` (reasoning off), pinned in `app/config.py`. `gemini/gemini-3.8-flash` stays a config option only (`LLM_PRIMARY_MODEL` / `LLM_FALLBACK_MODEL`), not on the live path. Claude confirmed by a real call 2026-12-03; GPT-6 Luna needs its one real call once `OPENAI_API_KEY` is set |
 | Safety | Presidio with built-in pattern recognisers only (no spaCy model), YAML red-flag rules loaded with PyYAML `yaml.safe_load` (`types-PyYAML` for mypy) |
 | ML | scikit-learn logistic regression (no-show risk) |
 | Data | Supabase Postgres + Supabase Auth (roles: front_desk, doctor, manager, admin) |
@@ -188,8 +188,8 @@ cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck
 ## 10. Environment variables (never commit; .env.example lists names only)
 
 `DATABASE_URL` (Supabase Session pooler, port 5432), `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (new name for the anon key),
-`SUPABASE_JWT_SECRET` (optional: prefer verifying tokens with Supabase's JWKS public keys at `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`), `GEMINI_API_KEY`,
-`ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`,
+`SUPABASE_JWT_SECRET` (optional: prefer verifying tokens with Supabase's JWKS public keys at `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`), `ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `GEMINI_API_KEY` (optional; only if Gemini is configured), `LLM_PRIMARY_MODEL` / `LLM_FALLBACK_MODEL` (optional overrides), `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`,
 `HIS_BASE_URL`, `CLINICAL_MODULE_ENABLED=false`, `USD_INR_RATE`,
 `TEST_DATABASE_URL` (local Docker test database for integration tests; never Supabase),
 `RUNTIME_DATABASE_URL` (the API's app_runtime login role on the local database; written by `make runtime-role`).

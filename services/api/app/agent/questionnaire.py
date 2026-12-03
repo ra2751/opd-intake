@@ -21,7 +21,7 @@ from app.his_adapter.client import VisitView
 from app.questions.bank import Question, QuestionBank
 
 FOLLOW_UP_WINDOW_DAYS: Final[int] = 30
-MAX_CANDIDATES: Final[int] = 10
+MAX_CANDIDATES: Final[int] = 6
 # Asked on every follow-up screen, whatever the target: severe breathlessness, fainting.
 FOLLOW_UP_GENERAL_SCREEN: Final[tuple[str, ...]] = ("gm_10", "gm_08")
 
@@ -80,11 +80,17 @@ def candidates(
     body_area: str,
     limit: int = MAX_CANDIDATES,
 ) -> list[Question]:
+    """The questions offered to the LLM, most useful first. Among equally useful questions the
+    red-flag ones come first, so a short list still lets the LLM ask about danger signs."""
     weights = probs or BODY_AREA_PRIOR.get(body_area, BODY_AREA_PRIOR["general"])
     unasked = [q for q in bank.questions if q.id not in asked]
     ranked = sorted(
         enumerate(unasked),
-        key=lambda item: (-sum(weights.get(t, 0.0) for t in item[1].separates), item[0]),
+        key=lambda item: (
+            -sum(weights.get(t, 0.0) for t in item[1].separates),
+            item[1].red_flag_id is None,
+            item[0],
+        ),
     )
     return [q for _, q in ranked[:limit]]
 

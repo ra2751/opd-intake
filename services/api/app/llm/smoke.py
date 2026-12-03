@@ -82,7 +82,7 @@ async def run(only: str | None = None) -> int:
             ).scalar_one()
         gateway = Gateway(llm, tracer=tracer, metrics=DbMetricsSink(engine))
         results: list[tuple[str, LLMResult]] = []
-        targets = (("gemini", llm.primary_model), ("claude", llm.fallback_model))
+        targets = (("primary", llm.primary_model), ("fallback", llm.fallback_model))
         for label, model in (t for t in targets if only in (None, t[0])):
             result = await gateway.complete(
                 SessionBudget(session_id),
@@ -133,7 +133,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--only",
-        choices=("gemini", "claude"),
+        choices=("primary", "fallback"),
         help="call just one provider (one paid call)",
     )
     args = parser.parse_args()

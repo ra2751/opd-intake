@@ -380,7 +380,7 @@ def test_ai_failure_falls_back_to_the_fixed_questionnaire(
     )
     assert _types(t) == ["question"] * 6 + ["summary", "booked"]
     assert {s["kind"] for s in t.steps[:6]} == {"fixed"}
-    assert [c["model"] for c in LLM.calls] == [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL]
+    assert [c["model"] for c in LLM.calls] == [PRIMARY_MODEL, FALLBACK_MODEL]
     facts = _facts(migrated_test_db, t.session_id)
     assert facts["suggested_target"] == "GM" and facts["needs_review"] is True
     assert "fixed questionnaire" in facts["review_reason"] and facts["fallback_used"] is True
@@ -411,7 +411,7 @@ def test_a_reply_that_obeys_an_injection_is_rejected(kiosk: str, migrated_test_d
     )
     assert t.steps[0]["kind"] == "fixed"  # every attempt was refused by the guardrails
     assert t.steps[-2]["routed_target"] == "GM" and t.steps[-2]["needs_review"] is True
-    assert len(LLM.calls) == 3
+    assert [c["model"] for c in LLM.calls] == [PRIMARY_MODEL, FALLBACK_MODEL]
 
 
 def test_injection_text_reaches_the_llm_only_as_data(kiosk: str, migrated_test_db: str) -> None:
@@ -435,7 +435,7 @@ def test_injection_text_reaches_the_llm_only_as_data(kiosk: str, migrated_test_d
     assert all(c["system"] == NEXT_STEP_TEXT for c in LLM.calls if c["kind"] == "next_step")
 
 
-def test_invalid_reply_from_gemini_is_retried_then_claude_is_used(
+def test_invalid_reply_from_the_primary_goes_straight_to_the_fallback(
     kiosk: str, migrated_test_db: str
 ) -> None:
     good = golden_responder("ORTHO", "GM", {"or_01": "Yes"}, "Knee pain")
@@ -456,7 +456,7 @@ def test_invalid_reply_from_gemini_is_retried_then_claude_is_used(
         answers={"or_01": "Yes"},
     )
     assert t.steps[0]["kind"] == "bank" and t.steps[0]["question_id"] == "or_01"
-    assert [c["model"] for c in LLM.calls[:3]] == [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL]
+    assert [c["model"] for c in LLM.calls[:2]] == [PRIMARY_MODEL, FALLBACK_MODEL]
     assert _facts(migrated_test_db, t.session_id)["fallback_used"] is True
 
 

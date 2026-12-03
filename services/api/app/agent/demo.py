@@ -324,8 +324,8 @@ def percentile(values: list[int], q: float) -> int | None:
 def scripted_gateway_factory(llm: ScriptedLLM) -> GatewayFactory:
     def factory(engine: AsyncEngine) -> Gateway:
         settings = LLMSettings(
-            gemini_api_key="scripted",
             anthropic_api_key="scripted",
+            openai_api_key="scripted",
             usd_inr_rate=float(read_env("USD_INR_RATE") or 90.0),
         )
         return Gateway(settings, completion_fn=ATTEMPTS.wrap(llm), metrics=DbMetricsSink(engine))
