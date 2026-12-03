@@ -27,6 +27,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 7. **Never dead-end the kiosk.** On LLM error: retry once → fall back to Claude → fall back to the fixed questionnaire.
 8. **Prompts are files**, in `services/api/app/prompts/` with a version in the filename (e.g. `next_question.v1.md`). Every LLM call logs the prompt version.
 9. **Every task ends with tests passing** and `ruff`, `mypy`, `eslint`, `tsc` clean.
+10. **Database safety.** By default, Alembic and tests use TEST_DATABASE_URL (local Docker). Supabase DATABASE_URL is used only when the command is run with the explicit setting MIGRATE_TARGET=supabase. Never run a downgrade against Supabase.
 
 ## 3. Tech stack
 

@@ -34,16 +34,14 @@ def test_database_url() -> str:
 @pytest.fixture(scope="session")
 def migrated_test_db(test_database_url: str) -> Iterator[str]:
     """Run `alembic upgrade head` against the test database, then yield its URL."""
-    previous = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = test_database_url
+    # Force the local target for this run, whatever the caller's shell says.
+    previous = os.environ.pop("MIGRATE_TARGET", None)
     try:
         cfg = Config(str(API_ROOT / "alembic.ini"))
         cfg.set_main_option("script_location", str(API_ROOT / "migrations"))
         cfg.set_main_option("version_path_separator", "os")
         command.upgrade(cfg, "head")
     finally:
-        if previous is None:
-            os.environ.pop("DATABASE_URL", None)
-        else:
-            os.environ["DATABASE_URL"] = previous
+        if previous is not None:
+            os.environ["MIGRATE_TARGET"] = previous
     yield test_database_url
