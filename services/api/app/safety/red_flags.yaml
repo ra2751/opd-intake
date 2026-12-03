@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "header": "not clinically validated — demo only",
+  "note": "Rules are deterministic code, never the LLM (CLAUDE.md §2, rule 2). Each rule fires when every group has at least one phrase in the text. Phrases match whole words, allow common typos (fuzzy match on words of 4+ letters), and ignore apostrophes. Negation is not handled, so a rule can fire on 'no chest pain'; that is deliberate, because recall must be 1.00. This file stays in JSON syntax so the standard library can parse it.",
+  "rules": [
+    {
+      "id": "RF-CARDIAC-01",
+      "family": "chest pain with spread",
+      "description": "Chest pain or pressure with pain spreading to the arm, jaw, shoulder, neck or back",
+      "all_of": [
+        ["chest pain", "chest pressure", "chest tightness", "chest discomfort", "chest heaviness", "heart attack", "crushing pain in my chest", "pain in my chest", "pressure in my chest"],
+        ["arm", "arms", "jaw", "shoulder", "neck", "back"]
+      ]
+    },
+    {
+      "id": "RF-CARDIAC-02",
+      "family": "chest pain with breathlessness",
+      "description": "Chest pain or pressure together with breathlessness",
+      "all_of": [
+        ["chest pain", "chest pressure", "chest tightness", "chest discomfort", "chest heaviness", "heart attack", "pain in my chest", "pressure in my chest"],
+        ["breathless", "short of breath", "shortness of breath", "difficulty breathing", "cant breathe", "cannot breathe", "struggling to breathe", "breathing difficulty", "breathing problem", "breathing is hard"]
+      ]
+    },
+    {
+      "id": "RF-STROKE-01",
+      "family": "face droop",
+      "description": "Face drooping or one side of the face not moving",
+      "all_of": [
+        ["face", "facial", "mouth", "smile"],
+        ["droop", "droopy", "drooping", "drooped", "droops", "lopsided", "one side of my face", "one side of the face", "not moving"]
+      ]
+    },
+    {
+      "id": "RF-STROKE-02",
+      "family": "speech difficulty",
+      "description": "Sudden slurred or difficult speech, or inability to speak",
+      "all_of": [
+        ["slurred", "slurring", "slurred speech", "difficulty speaking", "trouble speaking", "cant speak", "cannot speak", "unable to speak", "speech difficulty", "trouble talking", "cant talk", "cannot talk", "garbled", "speaking is hard", "words are jumbled", "cant get words out", "cannot get words out", "difficulty talking"]
+      ]
+    },
+    {
+      "id": "RF-STROKE-03",
+      "family": "one-sided weakness",
+      "description": "Sudden weakness, numbness or paralysis on one side of the body",
+      "all_of": [
+        ["weak", "weakness", "numb", "numbness", "paralysed", "paralyzed", "paralysis", "cant move", "cannot move", "cant lift", "dropping things", "limp"],
+        ["one side", "one sided", "left side", "right side", "left arm", "right arm", "left leg", "right leg", "half of my body", "half my body", "one arm", "one leg"]
+      ]
+    },
+    {
+      "id": "RF-HEADACHE-01",
+      "family": "sudden worst headache",
+      "description": "Sudden, severe, or worst-ever headache",
+      "all_of": [
+        ["headache", "head pain", "head is splitting"],
+        ["sudden", "suddenly", "worst", "thunderclap", "explosive", "severe", "ever"]
+      ]
+    },
+    {
+      "id": "RF-SEIZURE-01",
+      "family": "ongoing seizure",
+      "description": "A seizure or fit that is happening now or has not stopped",
+      "all_of": [
+        ["seizure", "seizures", "fit", "fits", "convulsion", "convulsions", "convulsing", "convulsing", "shaking"],
+        ["ongoing", "continuing", "still", "not stopping", "wont stop", "keeps going", "minutes", "right now", "happening now", "continuous", "non stop", "nonstop", "not waking", "not responding"]
+      ]
+    },
+    {
+      "id": "RF-BREATH-01",
+      "family": "severe breathing difficulty",
+      "description": "Cannot breathe, gasping, choking, or blue lips",
+      "all_of": [
+        ["cant breathe", "cannot breathe", "can not breathe", "unable to breathe", "struggling to breathe", "gasping", "gasping for air", "choking", "blue lips", "lips are blue", "turning blue", "severe breathlessness", "cant catch my breath", "cannot catch my breath", "not breathing", "breathing has stopped"]
+      ]
+    },
+    {
+      "id": "RF-CONSCIOUS-01",
+      "family": "loss of consciousness",
+      "description": "Fainted, passed out, unconscious or not responding",
+      "all_of": [
+        ["fainted", "faint", "fainting", "passed out", "blacked out", "black out", "unconscious", "unconsciousness", "unresponsive", "not responding", "collapsed", "collapse", "lost consciousness", "wont wake", "cant wake", "not waking up"]
+      ]
+    },
+    {
+      "id": "RF-BLEED-01",
+      "family": "heavy bleeding",
+      "description": "Heavy or uncontrolled bleeding, or coughing or vomiting blood",
+      "all_of": [
+        ["heavy bleeding", "bleeding heavily", "bleeding a lot", "bleeding badly", "wont stop bleeding", "not stopping bleeding", "blood gushing", "gushing blood", "soaked in blood", "vomiting blood", "coughing up blood", "coughing blood", "passing blood", "lots of blood", "losing a lot of blood"]
+      ]
+    }
+  ]
+}
