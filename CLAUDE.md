@@ -36,11 +36,11 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 | Frontend | React + Vite + TypeScript (strict), Tailwind CSS, shadcn/ui, TanStack Query, Recharts, react-i18next (English now, Hindi stretch) |
 | Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic, httpx (HIS adapter client) |
 | Agent | LangGraph (single state machine, Postgres checkpointer) |
-| LLM | LiteLLM; default `gemini/gemini-flash` (latest Flash available), fallback Claude (Anthropic API) |
+| LLM | LiteLLM; primary `gemini/gemini-3.8-flash`, fallback `anthropic/claude-haiku-5-5` (pinned in `app/config.py`; confirmed by one real call each, 2026-12-03) |
 | Safety | Presidio with built-in pattern recognisers only (no spaCy model), YAML red-flag rules loaded with PyYAML `yaml.safe_load` (`types-PyYAML` for mypy) |
 | ML | scikit-learn logistic regression (no-show risk) |
 | Data | Supabase Postgres + Supabase Auth (roles: front_desk, doctor, manager, admin) |
-| Observability | Langfuse (traces, prompt versions, cost) |
+| Observability | Langfuse (traces, prompt versions, cost); client gets `base_url=LANGFUSE_BASE_URL` explicitly; read traces back via `/api/public/v2/observations` (v1 trace API removed 2026-11-16) |
 | Evals | pytest + DeepEval |
 | Synthetic data | Faker (`en_IN`) + custom generators, fixed random seed |
 | Hosting (demo) | Vercel (web), Render (API, Docker), Supabase (DB/Auth) |

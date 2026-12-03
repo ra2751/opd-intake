@@ -1,0 +1,395 @@
+"""LLM gateway: the only module that calls an LLM provider (CLAUDE.md §2, rule 5).
+
+Per call:
+1. Redact PII from the user text (rule 4). Only the redacted text is sent or traced.
+2. Check the session caps before every provider attempt (rule 6): at most 8 provider calls and
+   a token budget. Exceeding either raises a typed error and records cap_hit.
+3. Attempt order (rule 7): primary model, primary again (retry once), then the fallback model.
+   Each attempt has a hard timeout (8 s). An error, a timeout or an empty reply counts as a failed
+   attempt. If all fail, raise LLMUnavailable so the caller can use the fixed questionnaire.
+4. Cost in rupees: LiteLLM's USD cost times USD_INR_RATE.
+5. Trace with the prompt version (Langfuse) and upsert app.ai_session_metrics.
+
+Every provider attempt counts toward the call cap, including failed ones, and the tokens and cost
+of an empty reply are counted because they are billed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Final, Protocol
+from uuid import UUID
+
+# Use the price list bundled with LiteLLM: no network fetch at import, and costs are reproducible.
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+import litellm  # noqa: E402
+
+from app.config import LLMSettings  # noqa: E402
+from app.llm.prompts import Prompt  # noqa: E402
+from app.llm.redaction import KnownPII, redact  # noqa: E402
+from app.safety.rules import load_rules  # noqa: E402
+
+litellm.suppress_debug_info = True
+log = logging.getLogger(__name__)
+
+MAX_CALLS_PER_SESSION: Final[int] = 8
+TOKEN_BUDGET_PER_SESSION: Final[int] = 12_000
+DEFAULT_MAX_OUTPUT_TOKENS: Final[int] = 400
+_CHARS_PER_TOKEN: Final[int] = 4  # rough estimate for the pre-call budget check
+
+# Gemini 3.x Flash always thinks, and its thinking tokens count against max_tokens. In LiteLLM
+# 1.112.1, reasoning_effort="none" maps to thinkingLevel "low" with thoughts not returned: the
+# cheapest and fastest setting. Other providers get no extra parameters.
+_PROVIDER_PARAMS: Final[dict[str, dict[str, Any]]] = {
+    "gemini/": {"reasoning_effort": "none"},
+}
+
+
+class LLMError(Exception):
+    """Base class for gateway errors."""
+
+
+class CallCapExceeded(LLMError):
+    """The session has used its maximum number of provider calls."""
+
+
+class TokenBudgetExceeded(LLMError):
+    """The next call would take the session over its token budget."""
+
+
+class LLMUnavailable(LLMError):
+    """Every attempt failed; the caller should fall back to the fixed questionnaire."""
+
+
+class EmptyReply(LLMError):
+    """The provider answered but returned no text."""
+
+
+@dataclass
+class SessionBudget:
+    session_id: UUID
+    max_calls: int = MAX_CALLS_PER_SESSION
+    token_budget: int = TOKEN_BUDGET_PER_SESSION
+    calls: int = 0
+    tokens: int = 0
+
+
+@dataclass(frozen=True)
+class LLMResult:
+    text: str
+    model: str
+    attempts: tuple[str, ...]
+    fallback_used: bool
+    tokens_in: int
+    tokens_out: int
+    cost_usd: float
+    cost_inr: float
+    cost_known: bool
+    latency_ms: int
+    prompt_id: str
+    trace_id: str | None
+
+
+@dataclass(frozen=True)
+class TraceRecord:
+    session_id: str
+    prompt_id: str
+    model: str
+    attempts: tuple[str, ...]
+    messages: tuple[dict[str, str], ...]
+    output: str
+    tokens_in: int
+    tokens_out: int
+    cost_usd: float
+    cost_inr: float
+    latency_ms: int
+    fallback_used: bool
+    redacted_entities: tuple[str, ...]
+
+
+class Tracer(Protocol):
+    def record(self, record: TraceRecord) -> str | None: ...
+
+
+class NullTracer:
+    def record(self, record: TraceRecord) -> str | None:
+        return None
+
+
+@dataclass(frozen=True)
+class MetricsUpdate:
+    session_id: UUID
+    model: str | None
+    llm_calls: int
+    tokens_in: int
+    tokens_out: int
+    cost_inr: float
+    latency_ms: int | None
+    fallback_used: bool
+    cap_hit: bool
+    prompt_version: str
+    rules_version: str
+
+
+class MetricsSink(Protocol):
+    async def record(self, update: MetricsUpdate) -> None: ...
+
+
+class NullMetrics:
+    async def record(self, update: MetricsUpdate) -> None:
+        return None
+
+
+CompletionFn = Callable[..., Awaitable[Any]]
+CostFn = Callable[[Any], float]
+
+
+def litellm_cost_usd(response: Any) -> float:
+    return float(litellm.completion_cost(completion_response=response))
+
+
+def provider_params(model: str) -> dict[str, Any]:
+    for prefix, params in _PROVIDER_PARAMS.items():
+        if model.startswith(prefix):
+            return dict(params)
+    return {}
+
+
+@dataclass(frozen=True)
+class _Reply:
+    text: str
+    tokens_in: int
+    tokens_out: int
+    cost_usd: float
+    cost_known: bool
+
+
+@dataclass
+class _Spend:
+    """Billed usage across all attempts of one complete() call."""
+
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+
+    def add(self, reply: _Reply) -> None:
+        self.tokens_in += reply.tokens_in
+        self.tokens_out += reply.tokens_out
+        self.cost_usd += reply.cost_usd
+
+
+class Gateway:
+    def __init__(
+        self,
+        settings: LLMSettings,
+        *,
+        completion_fn: CompletionFn | None = None,
+        cost_fn: CostFn | None = None,
+        tracer: Tracer | None = None,
+        metrics: MetricsSink | None = None,
+        rules_version: str | None = None,
+    ) -> None:
+        self._settings = settings
+        self._completion: CompletionFn = completion_fn or litellm.acompletion
+        self._cost: CostFn = cost_fn or litellm_cost_usd
+        self._tracer: Tracer = tracer or NullTracer()
+        self._metrics: MetricsSink = metrics or NullMetrics()
+        self._rules_version = rules_version or str(load_rules().version)
+
+    async def complete(
+        self,
+        session: SessionBudget,
+        prompt: Prompt,
+        user_text: str,
+        *,
+        pii: KnownPII | None = None,
+        max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+        response_format: dict[str, Any] | None = None,
+        models: Sequence[str] | None = None,
+    ) -> LLMResult:
+        """Send one prompt. `models` overrides the attempt plan (each model tried once)."""
+        redaction = redact(user_text, pii)
+        messages = (
+            {"role": "system", "content": prompt.text},
+            {"role": "user", "content": redaction.text},
+        )
+        plan = list(models) if models else self._default_plan()
+        estimate = (len(prompt.text) + len(redaction.text)) // _CHARS_PER_TOKEN + max_tokens
+        attempts: list[str] = []
+        spend = _Spend()
+        last_error: BaseException | None = None
+
+        for model in plan:
+            if session.calls >= session.max_calls:
+                await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=True)
+                raise CallCapExceeded(f"session reached {session.max_calls} LLM calls")
+            if session.tokens + estimate > session.token_budget:
+                await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=True)
+                raise TokenBudgetExceeded(
+                    f"session token budget {session.token_budget} would be exceeded"
+                )
+            session.calls += 1
+            attempts.append(model)
+            started = time.perf_counter()
+            try:
+                async with asyncio.timeout(self._settings.timeout_s):
+                    response = await self._completion(
+                        model=model,
+                        messages=[dict(m) for m in messages],
+                        api_key=self._settings.api_key_for(model),
+                        timeout=self._settings.timeout_s,
+                        max_tokens=max_tokens,
+                        num_retries=0,
+                        **provider_params(model),
+                        **({"response_format": response_format} if response_format else {}),
+                    )
+            except Exception as exc:  # any provider failure: retry once, then fall back
+                last_error = exc
+                log.warning("LLM attempt failed: model=%s error=%s", model, type(exc).__name__)
+                continue
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            reply = self._read(model, response)
+            session.tokens += reply.tokens_in + reply.tokens_out
+            spend.add(reply)
+            if not reply.text.strip():
+                last_error = EmptyReply(f"{model} returned no text")
+                log.warning("LLM attempt failed: model=%s error=EmptyReply", model)
+                continue
+            return await self._finish(
+                session,
+                prompt,
+                model,
+                attempts,
+                plan,
+                messages,
+                redaction.entities,
+                reply,
+                spend,
+                latency_ms,
+            )
+
+        await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=False)
+        raise LLMUnavailable(f"all LLM attempts failed: {attempts}") from last_error
+
+    def _default_plan(self) -> list[str]:
+        primary = self._settings.primary_model
+        return [primary, primary, self._settings.fallback_model]
+
+    def _read(self, model: str, response: Any) -> _Reply:
+        text = response.choices[0].message.content or ""
+        usage = getattr(response, "usage", None)
+        tokens_in = int(getattr(usage, "prompt_tokens", 0) or 0)
+        tokens_out = int(getattr(usage, "completion_tokens", 0) or 0)
+        try:
+            cost_usd, cost_known = self._cost(response), True
+        except Exception as exc:  # an unknown price must not dead-end the kiosk
+            log.error("LLM cost lookup failed: model=%s error=%s", model, type(exc).__name__)
+            cost_usd, cost_known = 0.0, False
+        return _Reply(text, tokens_in, tokens_out, cost_usd, cost_known)
+
+    def _inr(self, usd: float) -> float:
+        return round(usd * self._settings.usd_inr_rate, 6)
+
+    async def _finish(
+        self,
+        session: SessionBudget,
+        prompt: Prompt,
+        model: str,
+        attempts: list[str],
+        plan: list[str],
+        messages: tuple[dict[str, str], ...],
+        entities: tuple[str, ...],
+        reply: _Reply,
+        spend: _Spend,
+        latency_ms: int,
+    ) -> LLMResult:
+        fallback_used = model != plan[0]
+        cost_inr = self._inr(reply.cost_usd)
+        trace_id: str | None = None
+        try:
+            trace_id = self._tracer.record(
+                TraceRecord(
+                    session_id=str(session.session_id),
+                    prompt_id=prompt.id,
+                    model=model,
+                    attempts=tuple(attempts),
+                    messages=messages,
+                    output=reply.text,
+                    tokens_in=reply.tokens_in,
+                    tokens_out=reply.tokens_out,
+                    cost_usd=reply.cost_usd,
+                    cost_inr=cost_inr,
+                    latency_ms=latency_ms,
+                    fallback_used=fallback_used,
+                    redacted_entities=entities,
+                )
+            )
+        except Exception as exc:  # tracing must never break a call
+            log.error("LLM trace failed: error=%s", type(exc).__name__)
+
+        await self._safe_metrics(
+            MetricsUpdate(
+                session_id=session.session_id,
+                model=model,
+                llm_calls=len(attempts),
+                tokens_in=spend.tokens_in,
+                tokens_out=spend.tokens_out,
+                cost_inr=self._inr(spend.cost_usd),
+                latency_ms=latency_ms,
+                fallback_used=fallback_used,
+                cap_hit=False,
+                prompt_version=prompt.id,
+                rules_version=self._rules_version,
+            )
+        )
+        return LLMResult(
+            text=reply.text,
+            model=model,
+            attempts=tuple(attempts),
+            fallback_used=fallback_used,
+            tokens_in=reply.tokens_in,
+            tokens_out=reply.tokens_out,
+            cost_usd=reply.cost_usd,
+            cost_inr=cost_inr,
+            cost_known=reply.cost_known,
+            latency_ms=latency_ms,
+            prompt_id=prompt.id,
+            trace_id=trace_id,
+        )
+
+    async def _record_failure(
+        self,
+        session: SessionBudget,
+        prompt: Prompt,
+        attempts: list[str],
+        plan: list[str],
+        spend: _Spend,
+        *,
+        cap_hit: bool,
+    ) -> None:
+        await self._safe_metrics(
+            MetricsUpdate(
+                session_id=session.session_id,
+                model=attempts[-1] if attempts else None,
+                llm_calls=len(attempts),
+                tokens_in=spend.tokens_in,
+                tokens_out=spend.tokens_out,
+                cost_inr=self._inr(spend.cost_usd),
+                latency_ms=None,
+                fallback_used=any(m != plan[0] for m in attempts),
+                cap_hit=cap_hit,
+                prompt_version=prompt.id,
+                rules_version=self._rules_version,
+            )
+        )
+
+    async def _safe_metrics(self, update: MetricsUpdate) -> None:
+        try:
+            await self._metrics.record(update)
+        except Exception as exc:  # a metrics write must never break a call
+            log.error("LLM metrics write failed: error=%s", type(exc).__name__)
