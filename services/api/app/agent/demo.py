@@ -15,6 +15,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
+import math
 import os
 import socket
 import sys
@@ -34,13 +36,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.agent.graph import ist_today
-from app.agent.runtime import GatewayFactory, default_gateway
+from app.agent.runtime import GatewayFactory
 from app.agent.schemas import TARGETS
-from app.config import LLMSettings, read_env
+from app.config import ConfigError, LangfuseSettings, LLMSettings, read_env
 from app.db.session import make_engine, runtime_database_url
-from app.llm.gateway import Gateway, priced_mock_completion
+from app.llm.gateway import Gateway, Tracer, priced_mock_completion, provider_completion
 from app.llm.metrics import DbMetricsSink
 from app.llm.prompts import load_prompt
+from app.llm.tracing import LangfuseTracer
 from app.main import create_app
 
 Responder = Callable[[str, str, dict[str, Any]], "str | BaseException"]
@@ -259,6 +262,65 @@ def serve(make_app: Callable[[str], FastAPI]) -> Iterator[str]:
         thread.join(timeout=10)
 
 
+class AttemptLog(logging.Handler):
+    """Every provider attempt: model, duration, and outcome. The outcome comes from the
+    gateway's own log line for a failed attempt (InvalidReply = schema check failed)."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.attempts: list[dict[str, Any]] = []
+        self.failures: list[str] = []
+
+    def reset(self) -> None:
+        self.attempts, self.failures = [], []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        message = record.getMessage()
+        if message.startswith("LLM attempt failed"):
+            self.failures.append(message.rsplit("error=", 1)[-1])
+
+    def wrap(self, inner: Callable[..., Any]) -> Callable[..., Any]:
+        async def timed(**kwargs: Any) -> Any:
+            started = time.perf_counter()
+            entry: dict[str, Any] = {"model": kwargs["model"], "ok": False}
+            self.attempts.append(entry)
+            try:
+                response = await inner(**kwargs)
+                entry["ok"] = True
+                return response
+            finally:
+                entry["ms"] = int((time.perf_counter() - started) * 1000)
+
+        return timed
+
+
+ATTEMPTS = AttemptLog()
+logging.getLogger("app.llm.gateway").addHandler(ATTEMPTS)
+
+
+def real_gateway_factory(engine: AsyncEngine) -> Gateway:
+    """The real providers, Langfuse tracing and metrics, with each attempt timed."""
+    tracer: Tracer | None = None
+    try:
+        tracer = LangfuseTracer(LangfuseSettings.from_env())
+    except ConfigError:
+        tracer = None
+    return Gateway(
+        LLMSettings.from_env(),
+        completion_fn=ATTEMPTS.wrap(provider_completion),
+        tracer=tracer,
+        metrics=DbMetricsSink(engine),
+    )
+
+
+def percentile(values: list[int], q: float) -> int | None:
+    """Nearest-rank percentile; with few values p95 is the largest one."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
+
+
 def scripted_gateway_factory(llm: ScriptedLLM) -> GatewayFactory:
     def factory(engine: AsyncEngine) -> Gateway:
         settings = LLMSettings(
@@ -266,7 +328,7 @@ def scripted_gateway_factory(llm: ScriptedLLM) -> GatewayFactory:
             anthropic_api_key="scripted",
             usd_inr_rate=float(read_env("USD_INR_RATE") or 90.0),
         )
-        return Gateway(settings, completion_fn=llm, metrics=DbMetricsSink(engine))
+        return Gateway(settings, completion_fn=ATTEMPTS.wrap(llm), metrics=DbMetricsSink(engine))
 
     return factory
 
@@ -277,6 +339,7 @@ class Transcript:
     steps: list[dict[str, Any]] = field(default_factory=list)
     consent: dict[str, Any] | None = None
     follow_up: dict[str, Any] | None = None
+    step_ms: list[int] = field(default_factory=list)  # round trip of each complaint/answer/confirm
 
     @property
     def last(self) -> dict[str, Any]:
@@ -326,6 +389,7 @@ async def run_patient(
     )
     r.raise_for_status()
     out.steps.append(r.json())
+    out.step_ms.append(int(r.elapsed.total_seconds() * 1000))
     for _ in range(10):
         step = out.last
         if step["type"] == "question":
@@ -340,6 +404,7 @@ async def run_patient(
             break
         r.raise_for_status()
         out.steps.append(r.json())
+        out.step_ms.append(int(r.elapsed.total_seconds() * 1000))
     return out
 
 
@@ -453,6 +518,7 @@ async def run_demo(real: bool) -> int:
     await seed(owner)
     scripted = ScriptedLLM()
     engine = make_engine(runtime)
+    summary: list[dict[str, Any]] = []
     print(f"LLM: {'REAL providers (paid)' if real else 'scripted provider (no cost)'}")
     try:
         with ExitStack() as stack:
@@ -470,7 +536,7 @@ async def run_demo(real: bool) -> int:
                 r_url = stack.enter_context(
                     serve(
                         lambda url: create_app(
-                            runtime, his_base_url=url, gateway_factory=default_gateway
+                            runtime, his_base_url=url, gateway_factory=real_gateway_factory
                         )
                     )
                 )
@@ -485,6 +551,7 @@ async def run_demo(real: bool) -> int:
                     )
                 )  # fmt: skip
                 url = r_url if use_real else s_url
+                ATTEMPTS.reset()
                 async with httpx.AsyncClient(base_url=url, timeout=60) as client:
                     t = await run_patient(
                         client,
@@ -518,8 +585,45 @@ async def run_demo(real: bool) -> int:
                 )
                 if facts["doctor_card"]:
                     print(f"  doctor card fields: {sorted(facts['doctor_card'])}")
+                llm_ms = [a["ms"] for a in ATTEMPTS.attempts if a["ok"]]
+                invalid = ATTEMPTS.failures.count("InvalidReply")
+                empty = ATTEMPTS.failures.count("EmptyReply")
+                errors = len(ATTEMPTS.failures) - invalid - empty
+                replies = sum(1 for a in ATTEMPTS.attempts if a["ok"])
+                print(
+                    f"  wait per screen (ms): {t.step_ms}  p50={percentile(t.step_ms, 0.5)} "
+                    f"p95={percentile(t.step_ms, 0.95)}"
+                )
+                print(
+                    f"  provider attempts={len(ATTEMPTS.attempts)} replies={replies} "
+                    f"passed schema check={replies - invalid - empty} rejected={invalid} "
+                    f"empty={empty} provider errors={errors}  reply ms p50="
+                    f"{percentile(llm_ms, 0.5)} p95={percentile(llm_ms, 0.95)}"
+                )
+                summary.append(
+                    {
+                        "label": p.label,
+                        "provider": provider,
+                        "calls": facts["llm_calls"] or 0,
+                        "cost": float(cost or 0),
+                        "p50": percentile(t.step_ms, 0.5),
+                        "p95": percentile(t.step_ms, 0.95),
+                        "llm_p95": percentile(llm_ms, 0.95),
+                        "all_passed": invalid == 0 and empty == 0,
+                        "result": f"{facts['status']} {facts['suggested_target'] or ''}".strip(),
+                    }
+                )
     finally:
         await engine.dispose()
+    print("\n=== summary ===")
+    print(
+        f"{'patient':<17}{'provider':<15}{'calls':>6}{'cost Rs':>10}{'p50 ms':>8}{'p95 ms':>8}"
+        f"{'llm p95':>9}  schema  result"
+    )
+    for row in summary:
+        print(f"{row['label']:<17}{row['provider']:<15}{row['calls']:>6}{row['cost']:>10.4f}"
+              f"{row['p50'] or 0:>8}{row['p95'] or 0:>8}{row['llm_p95'] or 0:>9}  "
+              f"{'all ok' if row['all_passed'] else 'FAILED'}  {row['result']}")  # fmt: skip
     return 0
 
 

@@ -159,6 +159,11 @@ def litellm_cost_usd(response: Any) -> float:
     return float(litellm.completion_cost(completion_response=response))
 
 
+async def provider_completion(**kwargs: Any) -> Any:
+    """The real provider call (LiteLLM), for wrappers that measure it (app.agent.demo)."""
+    return await litellm.acompletion(**kwargs)
+
+
 async def priced_mock_completion(model: str, messages: list[dict[str, str]], reply: str) -> Any:
     """A LiteLLM response carrying `reply`, priced from the bundled price list. No network, no
     cost: for scripted runs (app.agent.demo and tests) that stand in for a provider."""
