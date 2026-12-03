@@ -66,7 +66,7 @@ def _print_trace(row: dict[str, Any]) -> None:
         print(f"  langfuse {key}: {json.dumps(value, ensure_ascii=False)}")
 
 
-async def run() -> int:
+async def run(only: str | None = None) -> int:
     llm = LLMSettings.from_env()
     langfuse = LangfuseSettings.from_env()
     tracer = LangfuseTracer(langfuse)
@@ -82,7 +82,8 @@ async def run() -> int:
             ).scalar_one()
         gateway = Gateway(llm, tracer=tracer, metrics=DbMetricsSink(engine))
         results: list[tuple[str, LLMResult]] = []
-        for label, model in (("gemini", llm.primary_model), ("claude", llm.fallback_model)):
+        targets = (("gemini", llm.primary_model), ("claude", llm.fallback_model))
+        for label, model in (t for t in targets if only in (None, t[0])):
             result = await gateway.complete(
                 SessionBudget(session_id),
                 prompt,
@@ -130,6 +131,11 @@ def main() -> int:
         action="store_true",
         help="required: makes one paid call to each provider",
     )
+    parser.add_argument(
+        "--only",
+        choices=("gemini", "claude"),
+        help="call just one provider (one paid call)",
+    )
     args = parser.parse_args()
     if os.environ.get("CI"):
         print("refusing to run in CI: the smoke test makes real, paid calls")
@@ -137,7 +143,7 @@ def main() -> int:
     if not args.confirm_real_calls:
         print("refusing: pass --confirm-real-calls (one real, paid call per provider)")
         return 2
-    return asyncio.run(run())
+    return asyncio.run(run(args.only))
 
 
 if __name__ == "__main__":
