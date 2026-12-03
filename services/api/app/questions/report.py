@@ -11,6 +11,7 @@ import sys
 
 from app.questions.bank import bank_errors, load_bank
 from app.questions.golden import (
+    ACCEPTED_HOLDOUT_FALSE_ALARMS,
     FALSE_ALARM_GATE,
     Case,
     evaluate,
@@ -109,8 +110,11 @@ def main() -> int:
     for firing in holdout.firings:
         why = "; ".join(f"{h.rule_id} matched {' + '.join(h.matched)}" for h in firing.hits)
         note = f" [{firing.note}]" if firing.note else ""
+        accepted = ACCEPTED_HOLDOUT_FALSE_ALARMS.get(firing.case_id)
+        status = f"known, accepted for v1: {accepted}" if accepted else "NEW: review with owner"
         print(f'  {firing.case_id}: "{firing.complaint}"{note}')
         print(f"      fired: {why}")
+        print(f"      status: {status}")
     if holdout.false_alarm_rate > FALSE_ALARM_GATE:
         failures.append(
             f"holdout FA rate {holdout.false_alarm_rate:.3f} above gate: stop and review with "

@@ -71,7 +71,7 @@ opd-intake/
 ├── data/
 │   ├── generators/              # synthetic data generators
 │   ├── question_bank/           # questions per routing target (YAML)
-│   └── golden_set/              # 100 labelled cases (JSONL): 60 normal, 20 red-flag, 20 ambiguous
+│   └── golden_set/              # 102 labelled cases (JSONL): 60 normal, 22 red-flag, 20 ambiguous
 ├── evals/                       # eval suites + thresholds.yaml
 ├── docs/                        # DESIGN.md, system_card.md, model_card_noshow.md, risk_register.md, runbook.md, demo_script.md
 └── .github/workflows/           # ci.yml, deploy.yml

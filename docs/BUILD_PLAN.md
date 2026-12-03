@@ -7,7 +7,7 @@ Put this file in `docs/`. Give Claude Code one task at a time:
 
 Commit after every task (`T<n>: <title>`). If a day runs late, use the cut list at the bottom. Never skip tests or the red-flag rules.
 
-Scope already cut: English only (i18n structure kept), staff console merged into the manager view, governance tab = cost, quality, safety + kill switch, golden set of 100 cases, Presidio pattern recognisers only.
+Scope already cut: English only (i18n structure kept), staff console merged into the manager view, governance tab = cost, quality, safety + kill switch, golden set of ~100 cases (102), Presidio pattern recognisers only.
 
 ---
 
@@ -58,7 +58,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 
 ### T6 Question bank + golden set (45 min)
 - ~10 questions per routing target in YAML (id, text, tap options, which targets it separates).
-- 100 golden cases in JSONL: 60 normal, 20 red-flag, 20 ambiguous; each with age, sex, complaint, scripted answers, expected target, expected top-2, expected red-flag.
+- 102 golden cases in JSONL: 60 normal, 22 red-flag (2 per rule, 11 rules), 20 ambiguous; each with age, sex, complaint, scripted answers, expected target, expected top-2, expected red-flag.
 - **Follow-up cases:** 10 of the 60 normal cases are follow-up scenarios, each with a scripted visit history: fulfilled visit 5 days ago (asked, yes → booked); fulfilled 29 days ago (asked); fulfilled 31 days ago (not asked); fulfilled exactly 30 days ago (asked; the rule is inclusive, ≤ 30 days); no visit history (not asked); only a no-show or cancelled visit (not asked); latest visit is a different target (asked for that target); two fulfilled visits, the most recent 10 days ago and an older one 40 days ago (asked for the 10-day visit); follow-up answered "no" (normal intake); follow-up with a red flag in the screen (emergency, no booking).
 - **Red-flag scope (CLAUDE.md §7):** question-bank items carry an optional `red_flag_id`; a "Yes" tap triggers that rule, a "No" tap never does; rules scan free text only.
 - **Eval metric:** red-flag false-alarm rate on the 60 normal cases, gate ≤ 0.10 (CLAUDE.md §8), reported in the eval run.
@@ -75,9 +75,9 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - **Accept (follow-up, CLAUDE.md §7):** tests cover: fulfilled visit 10 days ago → asked, "yes" books the same routing target after the red-flag screen; visit 31 days ago → not asked; no visit → not asked; "no" → normal intake; red flag on the follow-up screen → emergency path, no booking; visit history contains no clinical fields.
 
 ### T9 Eval suite + CI gate (45 min)
-- Replay all 100 golden cases with scripted answers; gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
+- Replay all 102 golden cases with scripted answers; gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
 - Report routing accuracy per routing target (top-1 and top-2), not only overall; the golden set is not balanced across targets.
-- Report the holdout FA rate separately (see T6).
+- Report the holdout FA rate separately (see T6), and list the known, accepted false alarms with their reasons (`ACCEPTED_HOLDOUT_FALSE_ALARMS` in `app/questions/golden.py`: H-04 negation, H-11 past event; accepted for v1 because recall comes first and staff clear false alarms). They still count in the rate.
 - CI job `evals` runs on main and blocks deploy on failure.
 - **Accept:** report shows every CLAUDE.md §8 metric against its gate, plus per-target accuracy and the holdout FA rate; a deliberately broken prompt makes CI fail.
 

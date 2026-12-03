@@ -209,6 +209,13 @@ def evaluate(cases: Sequence[Case], bank: QuestionBank, rules: RedFlagRules) -> 
 
 HOLDOUT_PATH: Final[Path] = REPO_ROOT / "data" / "golden_set" / "holdout_normal.jsonl"
 
+# Known false alarms on the holdout, accepted for v1 by the owner (recall first; staff clear false
+# alarms at the desk). They still count in the holdout FA rate. Any firing not listed is new.
+ACCEPTED_HOLDOUT_FALSE_ALARMS: Final[dict[str, str]] = {
+    "H-04": "negation is not handled: 'not sudden' still matches 'sudden'",
+    "H-11": "past events are not distinguished: 'fainted once last year' still matches 'fainted'",
+}
+
 
 class HoldoutCase(BaseModel):
     id: str = Field(pattern=r"^H-\d{2}$")

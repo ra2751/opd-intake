@@ -1,4 +1,4 @@
-"""Builds data/golden_set/golden.jsonl: 100 labelled cases (60 normal, 20 red-flag, 20 ambiguous).
+"""Builds data/golden_set/golden.jsonl: 102 labelled cases (60 normal, 22 red-flag, 20 ambiguous).
 
 Run from the repo root:  uv run --project services/api python data/golden_set/build.py
 A test rebuilds the cases in memory and fails if golden.jsonl has drifted from this source.
@@ -859,9 +859,8 @@ def build_cases() -> list[dict[str, Any]]:
         )
     )
 
-    # ---- Red-flag, 20 cases. Text cases fire from the complaint; tap cases fire from a Yes tap
-    #      on the red-flag question. Every rule has at least one case; RF-CARDIAC-01's tap path
-    #      is covered by follow-up case N-60, which also counts in red-flag recall. ----
+    # ---- Red-flag, 22 cases: 2 per rule (11 rules), one from complaint text and one from a Yes
+    #      tap on the rule's question. Follow-up case N-60 also counts in red-flag recall. ----
     add(
         case(
             "R-01",
@@ -879,13 +878,13 @@ def build_cases() -> list[dict[str, Any]]:
         case(
             "R-02",
             "red_flag",
-            24,
+            58,
             "F",
-            "Fever and a bad headache since yesterday, and I have a stiff neck.",
-            {},
-            "GM",
-            ("GM", "NEURO_HEADACHE"),
-            "RF-MENINGITIS-01",
+            "I feel unwell since this morning, sweating a lot.",
+            {"ca_09": "Yes"},
+            "CARDIO",
+            ("CARDIO", "GM"),
+            "RF-CARDIAC-01",
         )
     )
     add(
@@ -1120,6 +1119,33 @@ def build_cases() -> list[dict[str, Any]]:
             "GM",
             ("GM", "CARDIO"),
             "RF-BLEED-01",
+        )
+    )
+
+    add(
+        case(
+            "R-21",
+            "red_flag",
+            24,
+            "F",
+            "Fever and a bad headache since yesterday, and I have a stiff neck.",
+            {},
+            "GM",
+            ("GM", "NEURO_HEADACHE"),
+            "RF-MENINGITIS-01",
+        )
+    )
+    add(
+        case(
+            "R-22",
+            "red_flag",
+            31,
+            "M",
+            "I have felt hot and very unwell since last night.",
+            {"nh_08": "Yes"},
+            "GM",
+            ("GM", "NEURO_HEADACHE"),
+            "RF-MENINGITIS-01",
         )
     )
 
