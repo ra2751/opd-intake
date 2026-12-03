@@ -60,7 +60,9 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - ~10 questions per routing target in YAML (id, text, tap options, which targets it separates).
 - 100 golden cases in JSONL: 60 normal, 20 red-flag, 20 ambiguous; each with age, sex, complaint, scripted answers, expected target, expected top-2, expected red-flag.
 - **Follow-up cases:** 10 of the 60 normal cases are follow-up scenarios, each with a scripted visit history: fulfilled visit 5 days ago (asked, yes → booked); fulfilled 29 days ago (asked); fulfilled 31 days ago (not asked); fulfilled exactly 30 days ago (asked); no visit history (not asked); only a no-show or cancelled visit (not asked); latest visit is a different target (asked for that target); two visits, the newer one is 40 days old and the older one is 10 days old (asked for the 10-day visit); follow-up answered "no" (normal intake); follow-up with a red flag in the screen (emergency, no booking).
-- **Accept:** schema validation passes; class balance printed; you review 15 random cases.
+- **Red-flag scope (CLAUDE.md §7):** question-bank items carry an optional `red_flag_id`; a "Yes" tap triggers that rule, a "No" tap never does; rules scan free text only.
+- **Eval metric:** red-flag false-alarm rate on the 60 normal cases, gate ≤ 0.10 (CLAUDE.md §8), reported in the eval run.
+- **Accept:** schema validation passes; class balance printed; false-alarm rate reported against its gate; you review 15 random cases.
 
 ### T7 LLM gateway (40 min)
 - LiteLLM wrapper: Gemini Flash default, Claude fallback, retry once, 8 s timeout, per-session call cap and token budget, Presidio redaction before send, cost in ₹ (LiteLLM cost × `USD_INR_RATE`), Langfuse trace with prompt version, row in `ai_session_metrics`.

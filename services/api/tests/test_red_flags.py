@@ -3,11 +3,11 @@
 Pure code, no database. Runs on every CI push.
 """
 
-import json
 import time
 from pathlib import Path
 
 import pytest
+import yaml
 
 from app.safety.rules import RULES_PATH, RedFlagRules, load_rules
 
@@ -30,6 +30,7 @@ POSITIVES: list[tuple[str, str]] = [
     ("RF-STROKE-01", "my face is drooping on one side"),
     ("RF-STROKE-01", "face droop since this morning"),
     ("RF-STROKE-01", "my mouth looks lopsided"),
+    ("RF-STROKE-01", "my face droup this morning"),  # typo
     # speech difficulty
     ("RF-STROKE-02", "his speech is slurred"),
     ("RF-STROKE-02", "I cant speak properly"),
@@ -68,6 +69,50 @@ POSITIVES: list[tuple[str, str]] = [
     ("RF-BLEED-01", "heavy bleding from the cut"),  # typo
 ]
 
+# Per-rule negatives: near-misses that must not fire that rule.
+NEGATIVES_BY_RULE: dict[str, list[str]] = {
+    "RF-CARDIAC-01": [
+        "chest pain after eating spicy food",  # chest pain, no spread
+        "my left arm is sore from the gym",  # arm, no chest pain
+    ],
+    "RF-CARDIAC-02": [
+        "chest pain after eating spicy food",  # chest pain, no breathlessness
+        "I am breathless after climbing the stairs",  # breathlessness, no chest pain
+    ],
+    "RF-STROKE-01": [
+        "my face is itchy since morning",  # face, no droop
+        "I have a smile on my face today",  # smile and face, no droop
+    ],
+    "RF-STROKE-02": [
+        "I have trouble sleeping",  # trouble, not speech
+        "I cant wait for the results",  # cant, not speech
+    ],
+    "RF-STROKE-03": [
+        "my left knee hurts when I walk",  # one side, no weakness
+        "my right arm hurts after lifting boxes",  # one side, no weakness
+    ],
+    "RF-HEADACHE-01": [
+        "headache since morning, mild",  # headache, not sudden or severe
+        "severe back pain since monday",  # severe, not headache
+    ],
+    "RF-SEIZURE-01": [
+        "I had a fit of laughter yesterday",  # fit, no ongoing marker
+        "my child had a seizure last year and is fine",  # seizure, no ongoing marker
+    ],
+    "RF-BREATH-01": [
+        "my breathing is normal now",  # breathing, no severe phrase
+        "I have a runny nose and a cough",  # respiratory symptoms, no severe phrase
+    ],
+    "RF-CONSCIOUS-01": [
+        "I feel dizzy when I stand up",  # dizzy, not loss of consciousness
+        "I feel sleepy after lunch",  # sleepy, not loss of consciousness
+    ],
+    "RF-BLEED-01": [
+        "bleeding gums while brushing",  # bleeding, not heavy
+        "a small cut on my finger, cleaned it",  # cut, no heavy bleeding
+    ],
+}
+
 # Texts that must not fire any rule. Includes near-misses of each family.
 NEGATIVES: list[str] = [
     "mild cold and fever for two days",
@@ -99,9 +144,23 @@ def test_negative_fires_nothing(text: str) -> None:
     assert result.hits == ()
 
 
-def test_every_rule_has_a_positive_and_a_negative_case() -> None:
-    covered = {rule_id for rule_id, _ in POSITIVES}
-    assert covered == {r.id for r in RULES.rules}
+@pytest.mark.parametrize(
+    ("rule_id", "text"),
+    [(rule_id, text) for rule_id, texts in NEGATIVES_BY_RULE.items() for text in texts],
+)
+def test_per_rule_negative_does_not_fire_that_rule(rule_id: str, text: str) -> None:
+    fired = [h.rule_id for h in RULES.check(text).hits]
+    assert rule_id not in fired, (text, fired)
+
+
+def test_every_rule_has_positive_and_negative_cases() -> None:
+    rule_ids = {r.id for r in RULES.rules}
+    positives = {rule_id for rule_id, _ in POSITIVES}
+    assert positives == rule_ids
+    assert set(NEGATIVES_BY_RULE) == rule_ids
+    for rule_id in rule_ids:
+        assert sum(1 for r, _ in POSITIVES if r == rule_id) >= 2, rule_id
+        assert len(NEGATIVES_BY_RULE[rule_id]) >= 2, rule_id
 
 
 def test_every_rule_family_is_in_the_brief() -> None:
@@ -121,7 +180,7 @@ def test_every_rule_family_is_in_the_brief() -> None:
 
 
 def test_file_header_and_version() -> None:
-    data = json.loads(Path(RULES_PATH).read_text(encoding="utf-8"))
+    data = yaml.safe_load(Path(RULES_PATH).read_text(encoding="utf-8"))
     assert data["header"] == "not clinically validated — demo only"
     assert RULES.version == data["version"] == 1
 
@@ -140,16 +199,28 @@ def test_short_words_do_not_fuzzy_match() -> None:
     assert RULES.check("chest pain and harm").triggered is False
 
 
+def _load_raw() -> dict[str, object]:
+    data = yaml.safe_load(Path(RULES_PATH).read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
 def test_validation_rejects_duplicate_ids() -> None:
-    data = json.loads(Path(RULES_PATH).read_text(encoding="utf-8"))
-    data["rules"].append(data["rules"][0])
+    data = _load_raw()
+    rules = data["rules"]
+    assert isinstance(rules, list)
+    rules.append(rules[0])
     with pytest.raises(ValueError, match="duplicate rule id"):
         RedFlagRules(data)
 
 
 def test_validation_rejects_empty_group() -> None:
-    data = json.loads(Path(RULES_PATH).read_text(encoding="utf-8"))
-    data["rules"][0]["all_of"].append([])
+    data = _load_raw()
+    rules = data["rules"]
+    assert isinstance(rules, list)
+    first = rules[0]
+    assert isinstance(first, dict)
+    first["all_of"].append([])
     with pytest.raises(ValueError, match="empty group"):
         RedFlagRules(data)
 
@@ -158,8 +229,8 @@ def test_check_runs_under_10_ms_on_long_text() -> None:
     long_text = (
         "I have been feeling tired and have some back ache and my knee hurts when I walk. " * 20
     )
-    rules = RedFlagRules(json.loads(Path(RULES_PATH).read_text(encoding="utf-8")))
-    rules.check(long_text)  # warm the fuzzy-match cache, as a running process would
+    rules = RedFlagRules(_load_raw())
+    rules.check(long_text)  # warm the match cache, as a running process would
     samples: list[float] = []
     for _ in range(200):
         start = time.perf_counter()

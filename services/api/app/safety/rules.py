@@ -9,12 +9,13 @@ A rule fires when every group has at least one phrase that appears as consecutiv
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final
+
+import yaml
 
 RULES_PATH: Final[Path] = Path(__file__).with_name("red_flags.yaml")
 _APOSTROPHES = re.compile(r"['’`]")
@@ -146,5 +147,5 @@ def _phrase_at(phrase: tuple[str, ...], positions: dict[str, set[int]]) -> bool:
 
 @lru_cache(maxsize=1)
 def load_rules(path: Path = RULES_PATH) -> RedFlagRules:
-    """Load and validate red_flags.yaml (JSON syntax). Cached for the process."""
-    return RedFlagRules(json.loads(path.read_text(encoding="utf-8")))
+    """Load and validate red_flags.yaml with yaml.safe_load. Cached for the process."""
+    return RedFlagRules(yaml.safe_load(path.read_text(encoding="utf-8")))

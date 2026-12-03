@@ -37,7 +37,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 | Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic, httpx (HIS adapter client) |
 | Agent | LangGraph (single state machine, Postgres checkpointer) |
 | LLM | LiteLLM; default `gemini/gemini-flash` (latest Flash available), fallback Claude (Anthropic API) |
-| Safety | Presidio with built-in pattern recognisers only (no spaCy model), YAML red-flag rules |
+| Safety | Presidio with built-in pattern recognisers only (no spaCy model), YAML red-flag rules loaded with PyYAML `yaml.safe_load` (`types-PyYAML` for mypy) |
 | ML | scikit-learn logistic regression (no-show risk) |
 | Data | Supabase Postgres + Supabase Auth (roles: front_desk, doctor, manager, admin) |
 | Observability | Langfuse (traces, prompt versions, cost) |
@@ -127,6 +127,13 @@ Nodes:
 5. `summarise` (LLM, structured): patient-facing plain summary + doctor card (operational fields only).
 6. Booking happens on `/confirm` via `his_adapter` (not inside the LLM loop).
 
+### Red-flag scope (rule 2 applies here)
+
+- Red-flag rules run on **free-text answers only**. Question wording is never scanned.
+- A question-bank item may carry an optional `red_flag_id`. A **"Yes" tap** on that item triggers that rule.
+- A **"No" tap never triggers** a rule.
+- Rules have no negation handling ("no chest pain" can fire), so recall comes first. The false-alarm rate on normal golden cases is gated in §8.
+
 ### Follow-up shortcut (T8)
 
 Runs after check-in and before consent-driven intake:
@@ -147,6 +154,7 @@ Doctor card fields (only these): chief_complaint, duration, answers[], red_flag_
 | Routing top-1 accuracy (golden set) | ≥ 0.85 |
 | Routing top-2 accuracy | ≥ 0.95 |
 | Red-flag recall | = 1.00 |
+| Red-flag false-alarm rate (normal golden cases) | ≤ 0.10 |
 | Avg questions per session | ≤ 5 |
 | Cost per session p95 | ≤ ₹0.50 |
 | Latency per question p95 | ≤ 3 s |
