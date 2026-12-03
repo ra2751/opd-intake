@@ -187,3 +187,32 @@ def test_appointment_status_and_channel_are_pinned(test_database_url: str) -> No
                 )
 
     _run(test_database_url, body)
+
+
+def test_intake_session_status_defaults_to_started_and_is_required(test_database_url: str) -> None:
+    async def body(conn: asyncpg.Connection) -> None:
+        status = await conn.fetchval(
+            "INSERT INTO app.intake_sessions DEFAULT VALUES RETURNING status"
+        )
+        assert status == "started"
+        with pytest.raises(asyncpg.NotNullViolationError):
+            async with conn.transaction():
+                await conn.execute("INSERT INTO app.intake_sessions (status) VALUES (NULL)")
+
+    _run(test_database_url, body)
+
+
+def test_app_api_has_no_delete_on_any_app_or_his_table(test_database_url: str) -> None:
+    async def body(conn: asyncpg.Connection) -> None:
+        tables = await conn.fetch(
+            "SELECT schemaname || '.' || tablename AS full_name FROM pg_tables "
+            "WHERE schemaname IN ('app', 'his')"
+        )
+        assert len(tables) >= 13
+        for row in tables:
+            got = await conn.fetchval(
+                "SELECT has_table_privilege('app_api', $1, 'DELETE')", row["full_name"]
+            )
+            assert got is False, row["full_name"]
+
+    _run(test_database_url, body)
