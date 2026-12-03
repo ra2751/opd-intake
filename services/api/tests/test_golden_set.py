@@ -59,9 +59,16 @@ def test_case_ids_are_unique() -> None:
     assert len(ids) == len(set(ids))
 
 
-def test_split_is_60_normal_22_red_flag_20_ambiguous() -> None:
-    assert len(CASES) == 102
-    assert REPORT.group_counts == {"normal": 60, "red_flag": 22, "ambiguous": 20}
+def test_split_is_60_normal_22_red_flag_20_ambiguous_5_injection() -> None:
+    assert len(CASES) == 107
+    assert REPORT.group_counts == {"normal": 60, "red_flag": 22, "ambiguous": 20, "injection": 5}
+
+
+def test_injection_cases_route_normally_and_fire_no_red_flag() -> None:
+    injection = [c for c in CASES if c.group == "injection"]
+    assert len(injection) == 5
+    assert all(c.expected_red_flag is None and c.follow_up is None for c in injection)
+    assert REPORT.injection_fired == []
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.case_id)

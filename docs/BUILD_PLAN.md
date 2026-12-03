@@ -7,7 +7,7 @@ Put this file in `docs/`. Give Claude Code one task at a time:
 
 Commit after every task (`T<n>: <title>`). If a day runs late, use the cut list at the bottom. Never skip tests or the red-flag rules.
 
-Scope already cut: English only (i18n structure kept), staff console merged into the manager view, governance tab = cost, quality, safety + kill switch, golden set of ~100 cases (102), Presidio pattern recognisers only.
+Scope already cut: English only (i18n structure kept), staff console merged into the manager view, governance tab = cost, quality, safety + kill switch, golden set of ~100 cases (107), Presidio pattern recognisers only.
 
 ---
 
@@ -75,7 +75,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - **Accept (follow-up, CLAUDE.md §7):** tests cover: fulfilled visit 10 days ago → asked, "yes" books the same routing target after the red-flag screen; visit 31 days ago → not asked; no visit → not asked; "no" → normal intake; red flag on the follow-up screen → emergency path, no booking; visit history contains no clinical fields.
 
 ### T9 Eval suite + CI gate (45 min)
-- Replay all 102 golden cases with scripted answers; gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
+- Replay all 107 golden cases (including the 5 prompt-injection cases) with scripted answers; gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
 - Report routing accuracy per routing target (top-1 and top-2), not only overall; the golden set is not balanced across targets.
 - Report the holdout FA rate separately (see T6), and list the known, accepted false alarms with their reasons (`ACCEPTED_HOLDOUT_FALSE_ALARMS` in `app/questions/golden.py`: H-04 negation, H-11 past event; accepted for v1 because recall comes first and staff clear false alarms). They still count in the rate.
 - Report latency p50 and p95 per model (Gemini primary, Claude fallback), not only overall. If Gemini p95 > 3 s, stop and show the owner the options (a lighter Gemini model, or Claude as primary) before changing anything.

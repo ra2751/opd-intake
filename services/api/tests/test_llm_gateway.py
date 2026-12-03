@@ -395,3 +395,34 @@ def test_gemini_gets_lowest_thinking_setting_and_claude_gets_none() -> None:
     provider = FakeProvider(RuntimeError("down"), RuntimeError("down"), "ok")
     _run(_gateway(provider).complete(SessionBudget(uuid4()), PROMPT, "cough"))
     assert [c.get("reasoning_effort") for c in provider.calls] == ["none", "none", None]
+
+
+def test_a_reply_the_validator_rejects_counts_as_a_failed_attempt() -> None:
+    provider = FakeProvider()  # every reply is "OK"
+    seen: list[str] = []
+
+    def validate(raw: str) -> str:
+        seen.append(raw)
+        if len(seen) < 3:
+            raise ValueError("not the fixed schema")
+        return raw.lower()
+
+    metrics = FakeMetrics()
+    result = _run(
+        _gateway(provider, metrics=metrics).complete(
+            SessionBudget(uuid4()), PROMPT, "cough", validate=validate
+        )
+    )
+    assert provider.models == [PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL]
+    assert result.parsed == "ok" and result.fallback_used is True
+    assert metrics.updates[-1].llm_calls == 3 and metrics.updates[-1].tokens_in == 60
+
+
+def test_all_replies_rejected_raises_llm_unavailable() -> None:
+    def reject(raw: str) -> str:
+        raise ValueError("diagnosis-like text")
+
+    with pytest.raises(LLMUnavailable):
+        _run(
+            _gateway(FakeProvider()).complete(SessionBudget(uuid4()), PROMPT, "x", validate=reject)
+        )

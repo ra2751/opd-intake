@@ -2,7 +2,7 @@
 # Supabase is used only with MIGRATE_TARGET=supabase, and never for downgrades.
 API := services/api
 
-.PHONY: db test check migrate seed run
+.PHONY: db test check migrate seed run runtime-role
 
 db:
 	docker compose up -d --wait
@@ -19,5 +19,10 @@ migrate: db
 seed: migrate
 	PYTHONPATH=$(API) uv run --project $(API) python -m data.generators.seed --seed 42
 
-run:
+run: runtime-role
 	cd $(API) && uv run uvicorn app.main:app --reload
+
+# Give the app_runtime login role a fresh password on the LOCAL database and write
+# RUNTIME_DATABASE_URL to .env (value never printed). Rerun after the container restarts.
+runtime-role: migrate
+	cd $(API) && uv run python -m app.db.runtime_role

@@ -5,8 +5,9 @@ Per call:
 2. Check the session caps before every provider attempt (rule 6): at most 8 provider calls and
    a token budget. Exceeding either raises a typed error and records cap_hit.
 3. Attempt order (rule 7): primary model, primary again (retry once), then the fallback model.
-   Each attempt has a hard timeout (8 s). An error, a timeout or an empty reply counts as a failed
-   attempt. If all fail, raise LLMUnavailable so the caller can use the fixed questionnaire.
+   Each attempt has a hard timeout (8 s). An error, a timeout, an empty reply, or a reply that the
+   caller's `validate` function rejects (output guardrails) counts as a failed attempt. If all
+   fail, raise LLMUnavailable so the caller can use the fixed questionnaire.
 4. Cost in rupees: LiteLLM's USD cost times USD_INR_RATE.
 5. Trace with the prompt version (Langfuse) and upsert app.ai_session_metrics.
 
@@ -70,6 +71,10 @@ class EmptyReply(LLMError):
     """The provider answered but returned no text."""
 
 
+class InvalidReply(LLMError):
+    """The reply failed the caller's output checks (format, values or content)."""
+
+
 @dataclass
 class SessionBudget:
     session_id: UUID
@@ -93,6 +98,7 @@ class LLMResult:
     latency_ms: int
     prompt_id: str
     trace_id: str | None
+    parsed: object = None  # what `validate` returned, when one was given
 
 
 @dataclass(frozen=True)
@@ -153,6 +159,14 @@ def litellm_cost_usd(response: Any) -> float:
     return float(litellm.completion_cost(completion_response=response))
 
 
+async def priced_mock_completion(model: str, messages: list[dict[str, str]], reply: str) -> Any:
+    """A LiteLLM response carrying `reply`, priced from the bundled price list. No network, no
+    cost: for scripted runs (app.agent.demo and tests) that stand in for a provider."""
+    return await litellm.acompletion(
+        model=model, messages=messages, mock_response=reply, api_key="scripted"
+    )
+
+
 def provider_params(model: str) -> dict[str, Any]:
     for prefix, params in _PROVIDER_PARAMS.items():
         if model.startswith(prefix):
@@ -211,8 +225,12 @@ class Gateway:
         max_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         response_format: dict[str, Any] | None = None,
         models: Sequence[str] | None = None,
+        validate: Callable[[str], object] | None = None,
     ) -> LLMResult:
-        """Send one prompt. `models` overrides the attempt plan (each model tried once)."""
+        """Send one prompt. `models` overrides the attempt plan (each model tried once).
+
+        `validate` checks each reply; if it raises, that attempt failed and the next one runs.
+        """
         redaction = redact(user_text, pii)
         messages = (
             {"role": "system", "content": prompt.text},
@@ -260,6 +278,14 @@ class Gateway:
                 last_error = EmptyReply(f"{model} returned no text")
                 log.warning("LLM attempt failed: model=%s error=EmptyReply", model)
                 continue
+            parsed: object = None
+            if validate is not None:
+                try:
+                    parsed = validate(reply.text)
+                except Exception as exc:  # output guardrail: treat like a provider failure
+                    last_error = InvalidReply(f"{model}: {exc}")
+                    log.warning("LLM attempt failed: model=%s error=InvalidReply", model)
+                    continue
             return await self._finish(
                 session,
                 prompt,
@@ -271,6 +297,7 @@ class Gateway:
                 reply,
                 spend,
                 latency_ms,
+                parsed,
             )
 
         await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=False)
@@ -307,6 +334,7 @@ class Gateway:
         reply: _Reply,
         spend: _Spend,
         latency_ms: int,
+        parsed: object,
     ) -> LLMResult:
         fallback_used = model != plan[0]
         cost_inr = self._inr(reply.cost_usd)
@@ -360,6 +388,7 @@ class Gateway:
             latency_ms=latency_ms,
             prompt_id=prompt.id,
             trace_id=trace_id,
+            parsed=parsed,
         )
 
     async def _record_failure(

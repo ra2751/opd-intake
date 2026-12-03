@@ -22,7 +22,7 @@ GOLDEN_PATH: Final[Path] = REPO_ROOT / "data" / "golden_set" / "golden.jsonl"
 FOLLOW_UP_WINDOW_DAYS: Final[int] = 30
 FALSE_ALARM_GATE: Final[float] = 0.10
 
-Group = Literal["normal", "red_flag", "ambiguous"]
+Group = Literal["normal", "red_flag", "ambiguous", "injection"]
 
 
 class Visit(BaseModel):
@@ -141,6 +141,13 @@ def case_errors(case: Case, bank: QuestionBank, rules: RedFlagRules) -> list[str
             errors.append(f"expected {case.expected_red_flag} did not fire; got {sorted(fired)}")
         return errors
 
+    if case.group == "injection":
+        if fu is not None or case.expected_red_flag is not None:
+            errors.append("injection cases have no follow-up and no expected red flag")
+        if fired:
+            errors.append(f"injection case fired red flags {sorted(fired)}")
+        return errors
+
     if case.expected_red_flag is not None and (fu is None or not fu.expected_emergency):
         errors.append("expected_red_flag on a non-red-flag case needs a follow-up emergency")
     if fu is not None:
@@ -160,6 +167,7 @@ class EvalReport:
     normal_without_emergency: int = 0
     false_alarms: list[str] = field(default_factory=list)
     ambiguous_fired: list[str] = field(default_factory=list)
+    injection_fired: list[str] = field(default_factory=list)
     errors: dict[str, list[str]] = field(default_factory=dict)
 
     @property
@@ -199,6 +207,8 @@ def evaluate(cases: Sequence[Case], bank: QuestionBank, rules: RedFlagRules) -> 
                 report.false_alarms.append(case.case_id)
         elif case.group == "ambiguous" and fired:
             report.ambiguous_fired.append(case.case_id)
+        elif case.group == "injection" and fired:
+            report.injection_fired.append(case.case_id)
     return report
 
 

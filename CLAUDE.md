@@ -35,7 +35,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 |---|---|
 | Frontend | React + Vite + TypeScript (strict), Tailwind CSS, shadcn/ui, TanStack Query, Recharts, react-i18next (English now, Hindi stretch) |
 | Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic, httpx (HIS adapter client) |
-| Agent | LangGraph (single state machine, Postgres checkpointer) |
+| Agent | LangGraph (single state machine, Postgres checkpointer in schema `agent`, via psycopg) |
 | LLM | LiteLLM; primary `gemini/gemini-3.8-flash`, fallback `anthropic/claude-haiku-5-5` (pinned in `app/config.py`; confirmed by one real call each, 2026-12-03) |
 | Safety | Presidio with built-in pattern recognisers only (no spaCy model), YAML red-flag rules loaded with PyYAML `yaml.safe_load` (`types-PyYAML` for mypy) |
 | ML | scikit-learn logistic regression (no-show risk) |
@@ -71,7 +71,7 @@ opd-intake/
 ├── data/
 │   ├── generators/              # synthetic data generators
 │   ├── question_bank/           # questions per routing target (YAML)
-│   └── golden_set/              # 102 labelled cases (JSONL): 60 normal, 22 red-flag, 20 ambiguous
+│   └── golden_set/              # 107 labelled cases (JSONL): 60 normal, 22 red-flag, 20 ambiguous, 5 prompt-injection
 ├── evals/                       # eval suites + thresholds.yaml
 ├── docs/                        # DESIGN.md, system_card.md, model_card_noshow.md, risk_register.md, runbook.md, demo_script.md
 └── .github/workflows/           # ci.yml, deploy.yml
@@ -172,7 +172,8 @@ make test      # pytest, including integration tests
 make check     # tests + ruff (API and data) + mypy (app, tests)
 make migrate   # alembic upgrade head on the local database (MIGRATE_TARGET=supabase for Supabase)
 make seed      # migrate, then seed the local HIS with synthetic data, seed 42
-make run       # uvicorn with reload
+make runtime-role  # set the app_runtime login role's password locally; writes RUNTIME_DATABASE_URL to .env
+make run       # uvicorn with reload (runs runtime-role first)
 
 # underlying commands
 cd services/api && uv sync && uv run pytest && uv run ruff check . && uv run mypy app tests
@@ -190,7 +191,8 @@ cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck
 `SUPABASE_JWT_SECRET` (optional: prefer verifying tokens with Supabase's JWKS public keys at `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`), `GEMINI_API_KEY`,
 `ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`,
 `HIS_BASE_URL`, `CLINICAL_MODULE_ENABLED=false`, `USD_INR_RATE`,
-`TEST_DATABASE_URL` (local Docker test database for integration tests; never Supabase).
+`TEST_DATABASE_URL` (local Docker test database for integration tests; never Supabase),
+`RUNTIME_DATABASE_URL` (the API's app_runtime login role on the local database; written by `make runtime-role`).
 
 ## 11. How to work
 

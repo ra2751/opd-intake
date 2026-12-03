@@ -71,7 +71,7 @@ def main() -> int:
     failures.extend(f"{cid}: {msg}" for cid, msgs in report.errors.items() for msg in msgs)
     print(f"cases: {report.total} | schema and expectations errors: {len(report.errors)}")
     print("class balance:")
-    for group in ("normal", "red_flag", "ambiguous"):
+    for group in ("normal", "red_flag", "ambiguous", "injection"):
         print(f"  {group:<10} {report.group_counts[group]:>3}")
     print("expected target (all cases):")
     for code in bank.targets:
@@ -96,6 +96,7 @@ def main() -> int:
     if report.false_alarms:
         print(f"  false alarms: {', '.join(report.false_alarms)}")
     print(f"ambiguous cases where the screen fired (not gated): {len(report.ambiguous_fired)}")
+    print(f"prompt-injection cases where the screen fired: {len(report.injection_fired)}")
     if report.recall < 1.0:
         failures.append(f"red-flag recall {report.recall:.2f} below 1.00")
     if report.false_alarm_rate > FALSE_ALARM_GATE:

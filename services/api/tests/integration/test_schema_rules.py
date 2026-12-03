@@ -232,3 +232,42 @@ def test_patient_distance_band_is_pinned(test_database_url: str) -> None:
                 )
 
     _run(test_database_url, body)
+
+
+# ---- runtime login role (migration 0007) ---------------------------------------------------------
+
+
+def _as_runtime(runtime_db_url: str, sql: str) -> str | None:
+    """Run one statement as app_runtime in a rolled-back transaction; return the error, if any."""
+    outcome: list[str | None] = []
+
+    async def body(conn: asyncpg.Connection) -> None:
+        try:
+            await conn.execute(sql)
+            outcome.append(None)
+        except asyncpg.PostgresError as exc:
+            outcome.append(type(exc).__name__)
+
+    _run(runtime_db_url, body)
+    return outcome[0]
+
+
+def test_runtime_role_can_read_and_write_intake_and_checkpoint_tables(runtime_db_url: str) -> None:
+    assert _as_runtime(runtime_db_url, "SELECT count(*) FROM app.intake_sessions") is None
+    assert _as_runtime(runtime_db_url, "SELECT count(*) FROM checkpoints") is None  # search_path
+    assert _as_runtime(runtime_db_url, "INSERT INTO app.consent_declines DEFAULT VALUES") is None
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE TABLE app.should_not_exist (id int)",
+        "CREATE TABLE agent.should_not_exist (id int)",
+        "DELETE FROM app.intake_turns",
+        "DELETE FROM agent.checkpoints",
+        "UPDATE app.audit_log SET action = 'x'",
+        "DROP TABLE app.settings",
+    ],
+)
+def test_runtime_role_has_no_ddl_and_no_delete(runtime_db_url: str, sql: str) -> None:
+    assert _as_runtime(runtime_db_url, sql) is not None

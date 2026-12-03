@@ -1,9 +1,9 @@
-"""FastAPI application. Mounts /api (later tasks) and /his (simulated HIS)."""
+"""FastAPI application. Mounts /api (kiosk intake) and /his (simulated HIS)."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import cast
 
 from fastapi import FastAPI, Request
@@ -11,9 +11,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app import __version__
+from app.agent.runtime import GatewayFactory, default_gateway, intake_runtime
+from app.agent.service import KioskError
+from app.config import read_env
 from app.db.session import make_engine, runtime_database_url
 from app.his_sim import router as his_router
 from app.his_sim.routes import HisError, operation_outcome
+from app.routers.intake import router as intake_router
 
 
 @asynccontextmanager
@@ -21,25 +25,45 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     raw = cast(str | None, app.state.database_url) or runtime_database_url()
     engine = make_engine(raw)
     app.state.engine = engine
-    yield
+    async with AsyncExitStack() as stack:
+        # The agent reaches the HIS only over HTTP (CLAUDE.md §4), even though it runs here.
+        his_base_url = cast(str | None, app.state.his_base_url) or read_env("HIS_BASE_URL")
+        if his_base_url:
+            app.state.intake = await stack.enter_async_context(
+                intake_runtime(engine, raw, his_base_url, app.state.gateway_factory)
+            )
+        yield
     await engine.dispose()
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None,
+    *,
+    his_base_url: str | None = None,
+    gateway_factory: GatewayFactory = default_gateway,
+) -> FastAPI:
     """Build the app. The database is resolved at startup, not at import."""
     app = FastAPI(title="OPD Intake API", version=__version__, lifespan=_lifespan)
     app.state.database_url = database_url
+    app.state.his_base_url = his_base_url
+    app.state.gateway_factory = gateway_factory
     app.state.engine = cast(AsyncEngine | None, None)
+    app.state.intake = None
 
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
     app.include_router(his_router, prefix="/his")
+    app.include_router(intake_router)
 
     @app.exception_handler(HisError)
     async def _his_error(_request: Request, exc: HisError) -> JSONResponse:
         return operation_outcome(exc)
+
+    @app.exception_handler(KioskError)
+    async def _kiosk_error(_request: Request, exc: KioskError) -> JSONResponse:
+        return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
     return app
 

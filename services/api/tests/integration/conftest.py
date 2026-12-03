@@ -169,3 +169,34 @@ def past_visit(test_database_url: str, fresh_patient: UUID) -> Iterator[dict[str
     ids = asyncio.run(create())
     yield ids
     asyncio.run(remove(ids))
+
+
+async def _can_connect(raw: str) -> bool:
+    try:
+        conn = await _connect(raw)
+    except (OSError, asyncpg.PostgresError):
+        return False
+    await conn.close()
+    return True
+
+
+@pytest.fixture(scope="session")
+def runtime_db_url(migrated_test_db: str) -> str:
+    """The app_runtime login role on the test database (what the API uses at runtime).
+
+    Locally, RUNTIME_DATABASE_URL from `make runtime-role` is used if it still works. Otherwise
+    (CI, or a restarted container) a fresh random password is set for this run.
+    """
+    import asyncio
+    import secrets
+
+    from app.config import read_env
+    from app.db.runtime_role import runtime_url, set_password
+
+    existing = read_env("RUNTIME_DATABASE_URL")
+    local = existing is not None and to_async_url(existing).host in ("127.0.0.1", "localhost")
+    if existing and local and asyncio.run(_can_connect(existing)):
+        return existing
+    password = secrets.token_urlsafe(24)
+    asyncio.run(set_password(migrated_test_db, password))
+    return runtime_url(migrated_test_db, password)
