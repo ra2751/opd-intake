@@ -216,3 +216,19 @@ def test_app_api_has_no_delete_on_any_app_or_his_table(test_database_url: str) -
             assert got is False, row["full_name"]
 
     _run(test_database_url, body)
+
+
+def test_patient_distance_band_is_pinned(test_database_url: str) -> None:
+    async def body(conn: asyncpg.Connection) -> None:
+        await conn.execute(
+            "INSERT INTO his.patients (phone, name, distance_band) "
+            "VALUES ('+919000000001', 'P', 'far')"
+        )
+        with pytest.raises(asyncpg.CheckViolationError):
+            async with conn.transaction():
+                await conn.execute(
+                    "INSERT INTO his.patients (phone, name, distance_band) "
+                    "VALUES ('+919000000002', 'Q', 'remote')"
+                )
+
+    _run(test_database_url, body)
