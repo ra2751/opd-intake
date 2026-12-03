@@ -15,14 +15,14 @@ ENV_FILE = REPO_ROOT / ".env"
 _ACCEPTED_SCHEMES = {"postgresql", "postgres"}
 
 
-def read_database_url() -> str | None:
-    """Return DATABASE_URL from the environment, else from the repo .env file, else None."""
-    value = os.environ.get("DATABASE_URL")
+def read_database_url(name: str = "DATABASE_URL") -> str | None:
+    """Return the named URL variable from the environment, else the repo .env file, else None."""
+    value = os.environ.get(name)
     if value:
         return value
     if ENV_FILE.exists():
         for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-            if line.startswith("DATABASE_URL="):
+            if line.startswith(f"{name}="):
                 return line.split("=", 1)[1].strip() or None
     return None
 

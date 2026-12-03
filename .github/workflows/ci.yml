@@ -8,9 +8,25 @@ jobs:
   api:
     name: API (ruff, mypy, pytest)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: opd_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d opd_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
     defaults:
       run:
         working-directory: services/api
+    env:
+      TEST_DATABASE_URL: postgresql://test:test@localhost:5432/opd_test
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -20,7 +36,8 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run mypy app
-      - run: uv run pytest
+      - name: pytest (integration tests must run, not skip)
+        run: uv run pytest -rs
 
   web:
     name: Web (eslint, tsc)

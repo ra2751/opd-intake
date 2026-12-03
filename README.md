@@ -23,6 +23,12 @@ docs/            design, model and governance documents
 
 Copy `.env.example` to `.env` and fill in values locally. Never commit `.env`.
 
+Local test database (integration tests; never Supabase):
+
+```bash
+docker compose up -d      # Postgres 17 on 127.0.0.1:5433, tmpfs (data is discarded on down)
+```
+
 Backend:
 
 ```bash

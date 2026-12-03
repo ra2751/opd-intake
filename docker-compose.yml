@@ -1,0 +1,18 @@
+# Local test database only. Integration tests use TEST_DATABASE_URL against this container,
+# never the Supabase DATABASE_URL. Data lives in tmpfs, so `docker compose down` leaves nothing behind.
+services:
+  postgres-test:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: opd_test
+    ports:
+      - "127.0.0.1:5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test -d opd_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

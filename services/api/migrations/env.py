@@ -5,6 +5,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import Connection
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -36,12 +37,15 @@ def _do_run_migrations(connection: Connection) -> None:
         context.run_migrations()
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+
+
 async def _run_async_migrations() -> None:
-    engine = create_async_engine(
-        _database_url(),
-        poolclass=NullPool,
-        connect_args={"ssl": "require"},
-    )
+    url = _database_url()
+    host = make_url(url).host
+    # TLS for every remote database (Supabase); plain TCP only for the local Docker test database.
+    ssl = None if host in _LOCAL_HOSTS else "require"
+    engine = create_async_engine(url, poolclass=NullPool, connect_args={"ssl": ssl})
     async with engine.connect() as connection:
         await connection.run_sync(_do_run_migrations)
     await engine.dispose()
