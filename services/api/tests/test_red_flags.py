@@ -116,6 +116,14 @@ NEGATIVES_BY_RULE: dict[str, list[str]] = {
 # Texts that must not fire any rule. Includes near-misses of each family.
 NEGATIVES: list[str] = [
     "mild cold and fever for two days",
+    # Found by the T6 golden-set false-alarm check: everyday words one edit from rule words.
+    "Hip pain and I am finding it hard to walk.",  # finding, not fainting
+    "Trouble finding words when I talk since yesterday.",  # finding, not fainting
+    "Headaches a few times a week, the light makes it worse.",  # worse, not worst
+    "Pain on the right side of my head, I have taken painkillers every day this week.",
+    "Throbbing headache every few days, I feel sick and I vomit.",  # every, not ever
+    "My arms are getting weaker each month and I drop things.",  # month, not mouth
+    "Headache on the right side for a week.",  # week, not weak
     "chest pain after eating spicy food",  # chest pain, no spread
     "back pain for a week after lifting",  # back alone
     "my knee hurts when I walk",
@@ -182,11 +190,11 @@ def test_every_rule_family_is_in_the_brief() -> None:
 def test_file_header_and_version() -> None:
     data = yaml.safe_load(Path(RULES_PATH).read_text(encoding="utf-8"))
     assert data["header"] == "not clinically validated — demo only"
-    assert RULES.version == data["version"] == 1
+    assert RULES.version == data["version"] == 2
 
 
 def test_result_reports_rules_version() -> None:
-    assert RULES.check("I cant breathe").rules_version == 1
+    assert RULES.check("I cant breathe").rules_version == 2
 
 
 def test_apostrophes_and_case_are_ignored() -> None:

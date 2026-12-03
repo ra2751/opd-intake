@@ -12,8 +12,20 @@
 #
 # Bump version when any rule changes; it is recorded on every red-flag result.
 
-version: 1
+version: 2
 header: "not clinically validated — demo only"
+
+# Everyday words that sit one edit from a rule word. Never corrected to a rule word, so 'week'
+# does not become 'weak' and 'month' does not become 'mouth'. Add a word here when a normal
+# complaint fires a rule by accident (the false-alarm gate in CLAUDE.md §8 measures this).
+common_words:
+  - week
+  - weeks
+  - month
+  - months
+  - every
+  - worse
+  - finding
 
 rules:
   # Chest pain or pressure, with pain spreading to the arm, jaw, shoulder, neck or back.

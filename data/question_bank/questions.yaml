@@ -1,0 +1,289 @@
+# Question bank for the OPD intake (CLAUDE.md §7). Worded the way a receptionist would ask.
+#
+# separates: the routing targets this question helps tell apart.
+# red_flag_id: a "Yes" tap triggers that rule. A "No" tap never triggers it, and question
+#              wording is never scanned for red flags (CLAUDE.md §7, red-flag scope).
+# options: default is Yes / No.
+#
+# Demo content, not clinically validated.
+
+version: 1
+targets:
+  GM: General Medicine
+  ORTHO: Orthopaedics
+  CARDIO: Cardiology
+  NEURO_STROKE: Neurology (stroke)
+  NEURO_EPILEPSY: Neurology (fits)
+  NEURO_MOVEMENT: Neurology (movement)
+  NEURO_HEADACHE: Neurology (headache)
+  NEURO_NEUROMUSCULAR: Neurology (nerves and muscles)
+
+questions:
+  # ---- General Medicine ----
+  - id: gm_01
+    text: Do you have a fever, or do you feel hot and shivery?
+    separates: [GM]
+  - id: gm_02
+    text: Do you have a cough or a sore throat?
+    separates: [GM]
+  - id: gm_03
+    text: Do you have stomach pain, loose motions or vomiting?
+    separates: [GM]
+  - id: gm_04
+    text: Does it burn when you pass urine, or do you need to go often?
+    separates: [GM]
+  - id: gm_05
+    text: Have you felt very tired or weak for many days?
+    separates: [GM]
+  - id: gm_06
+    text: Do you have a cold or a runny nose?
+    separates: [GM]
+  - id: gm_07
+    text: How long have you had this problem?
+    options: [Less than 2 days, 2 to 7 days, More than a week]
+    separates: [GM, NEURO_HEADACHE]
+  - id: gm_08
+    text: Did you faint or pass out?
+    separates: [GM]
+    red_flag_id: RF-CONSCIOUS-01
+  - id: gm_09
+    text: Are you bleeding heavily, or are you coughing up or vomiting blood?
+    separates: [GM]
+    red_flag_id: RF-BLEED-01
+  - id: gm_10
+    text: Are you struggling so badly to breathe that you cannot speak in full sentences?
+    separates: [GM, CARDIO]
+    red_flag_id: RF-BREATH-01
+
+  # ---- Cardiology ----
+  - id: ca_01
+    text: Do you have chest pain, chest pressure or a tight chest?
+    separates: [CARDIO]
+  - id: ca_02
+    text: Does the chest pain come on when you walk, climb stairs or exert yourself?
+    separates: [CARDIO]
+  - id: ca_03
+    text: Do you get breathless when you lie flat or wake up at night?
+    separates: [CARDIO, GM]
+  - id: ca_04
+    text: Are your legs or ankles swollen?
+    separates: [CARDIO]
+  - id: ca_05
+    text: Does your heart race or pound, or do you get palpitations?
+    separates: [CARDIO]
+  - id: ca_06
+    text: Do you have high blood pressure?
+    separates: [CARDIO, NEURO_STROKE]
+  - id: ca_07
+    text: Have you had a heart problem, heart attack or heart procedure before?
+    separates: [CARDIO]
+  - id: ca_08
+    text: Do you feel dizzy when you stand up?
+    separates: [CARDIO, GM]
+  - id: ca_09
+    text: Does the chest pain spread to your arm, jaw, shoulder, neck or back?
+    separates: [CARDIO]
+    red_flag_id: RF-CARDIAC-01
+  - id: ca_10
+    text: Are you short of breath together with the chest pain?
+    separates: [CARDIO]
+    red_flag_id: RF-CARDIAC-02
+
+  # ---- Orthopaedics ----
+  - id: or_01
+    text: Do you have pain in a joint, like your knee, hip, shoulder or ankle?
+    separates: [ORTHO]
+  - id: or_02
+    text: Did you hurt yourself in a fall, an accident or while lifting something?
+    separates: [ORTHO]
+  - id: or_03
+    text: Is there swelling or redness around a joint?
+    separates: [ORTHO]
+  - id: or_04
+    text: Do you have back or neck pain that does not go away?
+    separates: [ORTHO]
+  - id: or_05
+    text: Is it hard to put weight on your leg or to use your arm?
+    separates: [ORTHO]
+  - id: or_06
+    text: Is your joint stiff when you wake up in the morning?
+    separates: [ORTHO]
+  - id: or_07
+    text: Do you have pain in your hand, wrist or fingers?
+    separates: [ORTHO]
+  - id: or_08
+    text: Does a joint or a bone look out of shape?
+    separates: [ORTHO]
+  - id: or_09
+    text: Have you had surgery on a bone or joint before?
+    separates: [ORTHO]
+  - id: or_10
+    text: Where is the pain?
+    options: [Knee, Hip, Back or neck, Shoulder, Hand or foot]
+    separates: [ORTHO]
+
+  # ---- Neurology (stroke) ----
+  - id: ns_01
+    text: Has one side of your face drooped?
+    separates: [NEURO_STROKE]
+    red_flag_id: RF-STROKE-01
+  - id: ns_02
+    text: Is your speech slurred, or is it hard for people to understand you?
+    separates: [NEURO_STROKE]
+    red_flag_id: RF-STROKE-02
+  - id: ns_03
+    text: Is one side of your body suddenly weak or numb?
+    separates: [NEURO_STROKE]
+    red_flag_id: RF-STROKE-03
+  - id: ns_04
+    text: Did the problem come on suddenly?
+    separates: [NEURO_STROKE, NEURO_HEADACHE]
+  - id: ns_05
+    text: Do you have trouble seeing out of one or both eyes?
+    separates: [NEURO_STROKE]
+  - id: ns_06
+    text: Have you had a stroke or a mini stroke before?
+    separates: [NEURO_STROKE]
+  - id: ns_07
+    text: Do you have trouble with balance or walking steadily?
+    separates: [NEURO_STROKE, NEURO_MOVEMENT]
+  - id: ns_08
+    text: Do you have diabetes or high blood pressure?
+    separates: [NEURO_STROKE, CARDIO]
+  - id: ns_09
+    text: Do you have trouble finding words or understanding what people say?
+    separates: [NEURO_STROKE]
+  - id: ns_10
+    text: Which side of the body is affected?
+    options: [Left, Right, Both, Not sure]
+    separates: [NEURO_STROKE, NEURO_NEUROMUSCULAR]
+
+  # ---- Neurology (fits) ----
+  - id: ne_01
+    text: Have you had a fit or a seizure before?
+    separates: [NEURO_EPILEPSY]
+  - id: ne_02
+    text: Is the fit still going on right now?
+    separates: [NEURO_EPILEPSY]
+    red_flag_id: RF-SEIZURE-01
+  - id: ne_03
+    text: Do you stare blankly and lose track of time for a few seconds?
+    separates: [NEURO_EPILEPSY]
+  - id: ne_04
+    text: Do your arms or legs jerk or shake when you cannot control them?
+    separates: [NEURO_EPILEPSY, NEURO_MOVEMENT]
+  - id: ne_05
+    text: Do you wet yourself or bite your tongue during an episode?
+    separates: [NEURO_EPILEPSY]
+  - id: ne_06
+    text: Are you taking medicine for fits or seizures now?
+    separates: [NEURO_EPILEPSY]
+  - id: ne_07
+    text: Has someone seen you have an episode and told you about it?
+    separates: [NEURO_EPILEPSY]
+  - id: ne_08
+    text: Do you notice a strange smell or feeling before an episode?
+    separates: [NEURO_EPILEPSY, NEURO_HEADACHE]
+  - id: ne_09
+    text: Do your episodes happen while you are asleep?
+    separates: [NEURO_EPILEPSY]
+  - id: ne_10
+    text: Have you missed doses of your fit medicine?
+    separates: [NEURO_EPILEPSY]
+
+  # ---- Neurology (movement) ----
+  - id: nm_01
+    text: Does your hand shake when it is resting?
+    separates: [NEURO_MOVEMENT]
+  - id: nm_02
+    text: Have you become slower in everything you do?
+    separates: [NEURO_MOVEMENT]
+  - id: nm_03
+    text: Is your walk stiff, or do you shuffle when you walk?
+    separates: [NEURO_MOVEMENT]
+  - id: nm_04
+    text: Are your arms or legs stiff?
+    separates: [NEURO_MOVEMENT]
+  - id: nm_05
+    text: Have you lost your sense of smell?
+    separates: [NEURO_MOVEMENT]
+  - id: nm_06
+    text: Do you act out your dreams or shout in your sleep?
+    separates: [NEURO_MOVEMENT]
+  - id: nm_07
+    text: Have you had constipation for a long time?
+    separates: [NEURO_MOVEMENT, GM]
+  - id: nm_08
+    text: Do you lose your balance and fall often?
+    separates: [NEURO_MOVEMENT, NEURO_STROKE]
+  - id: nm_09
+    text: Does the shaking get worse when you use your hand?
+    separates: [NEURO_MOVEMENT]
+  - id: nm_10
+    text: Have you started a new medicine recently?
+    separates: [NEURO_MOVEMENT]
+
+  # ---- Neurology (headache) ----
+  - id: nh_01
+    text: Do you get headaches again and again?
+    separates: [NEURO_HEADACHE]
+  - id: nh_02
+    text: Is the headache on one side of your head?
+    separates: [NEURO_HEADACHE]
+  - id: nh_03
+    text: Does the headache throb or pulse?
+    separates: [NEURO_HEADACHE]
+  - id: nh_04
+    text: Does light or noise make the headache worse?
+    separates: [NEURO_HEADACHE]
+  - id: nh_05
+    text: Do you feel sick to your stomach, or do you vomit with the headache?
+    separates: [NEURO_HEADACHE, GM]
+  - id: nh_06
+    text: Do you see zig-zag lights or blind spots before the headache?
+    separates: [NEURO_HEADACHE]
+  - id: nh_07
+    text: Did the headache start suddenly, like the worst headache of your life?
+    separates: [NEURO_HEADACHE]
+    red_flag_id: RF-HEADACHE-01
+  - id: nh_08
+    text: Do you have a stiff neck or a fever with the headache?
+    separates: [NEURO_HEADACHE, GM]
+  - id: nh_09
+    text: Do you get headaches several days a week?
+    separates: [NEURO_HEADACHE]
+  - id: nh_10
+    text: Do you take painkillers for headache more than twice a week?
+    separates: [NEURO_HEADACHE]
+
+  # ---- Neurology (nerves and muscles) ----
+  - id: nn_01
+    text: Is your muscle weakness getting worse over weeks or months?
+    separates: [NEURO_NEUROMUSCULAR]
+  - id: nn_02
+    text: Do your eyelids droop, or do you see double?
+    separates: [NEURO_NEUROMUSCULAR]
+  - id: nn_03
+    text: Is the weakness worse by the evening?
+    separates: [NEURO_NEUROMUSCULAR]
+  - id: nn_04
+    text: Is it hard to lift your arms above your head or to climb stairs?
+    separates: [NEURO_NEUROMUSCULAR, ORTHO]
+  - id: nn_05
+    text: Do you have numbness, tingling or burning in your hands or feet?
+    separates: [NEURO_NEUROMUSCULAR, GM]
+  - id: nn_06
+    text: Does a muscle look smaller than it used to?
+    separates: [NEURO_NEUROMUSCULAR]
+  - id: nn_07
+    text: Is the weakness the same on both sides of your body?
+    separates: [NEURO_NEUROMUSCULAR]
+  - id: nn_08
+    text: Do you have trouble swallowing food or drinks?
+    separates: [NEURO_NEUROMUSCULAR, GM]
+  - id: nn_09
+    text: Does anyone in your family have a muscle disease?
+    separates: [NEURO_NEUROMUSCULAR]
+  - id: nn_10
+    text: Have you had a nerve test or an EMG before?
+    separates: [NEURO_NEUROMUSCULAR]

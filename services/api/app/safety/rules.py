@@ -2,8 +2,9 @@
 
 Matching: text is lowercased, apostrophes are dropped, and words are split on non-letters.
 A text word matches a rule word if they are equal, or if the rule word has 4+ letters and is within
-a typo budget: 1 edit for words up to 6 letters, 2 edits for longer words. An adjacent swap
-(for example 'chset' for 'chest') counts as one edit. Words under 4 letters match exactly.
+a typo budget: 1 edit for words of 4-7 letters, 2 edits for 8+. An adjacent swap (for example
+'chset' for 'chest') counts as one edit. Words under 4 letters match exactly. Words in the
+red_flags.yaml common_words list are never corrected.
 A rule fires when every group has at least one phrase that appears as consecutive words.
 """
 
@@ -27,10 +28,14 @@ def _words(text: str) -> list[str]:
 
 
 def _max_edits(word: str) -> int:
-    """Typo budget for a text word. Words under 4 letters match exactly."""
+    """Typo budget for a text word: none under 4 letters, one edit up to 7 letters, two from 8.
+
+    One edit only for 4-7 letters keeps everyday words from landing on rule words (for example
+    'finding' for 'fainting', which is two edits).
+    """
     if len(word) < 4:
         return 0
-    return 1 if len(word) <= 6 else 2
+    return 1 if len(word) <= 7 else 2
 
 
 def _edit_distance(a: str, b: str) -> int:
@@ -84,6 +89,7 @@ class RedFlagRules:
             sorted({w for r in self.rules for g in r.groups for p in g for w in p})
         )
         self._vocab_set = frozenset(self._vocabulary)
+        self._common: frozenset[str] = frozenset(data.get("common_words", []))
         self._accept_cache: dict[str, frozenset[str]] = {}
 
     @staticmethod
@@ -104,6 +110,8 @@ class RedFlagRules:
             return cached
         if word in self._vocab_set:
             accepted = frozenset({word})
+        elif word in self._common:
+            accepted = frozenset()  # common English word; never corrected to a rule word
         else:
             limit = _max_edits(word)
             accepted = frozenset(
