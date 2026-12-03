@@ -124,3 +124,48 @@ def fresh_patient(test_database_url: str) -> Iterator[UUID]:
     patient_id = asyncio.run(create())
     yield patient_id
     asyncio.run(remove(patient_id))
+
+
+@pytest.fixture
+def past_visit(test_database_url: str, fresh_patient: UUID) -> Iterator[dict[str, Any]]:
+    """A completed visit for fresh_patient on 2025-06-02 (in the past), committed; removed after."""
+    import asyncio
+
+    async def create() -> dict[str, Any]:
+        conn = await _connect(test_database_url)
+        try:
+            dept = await conn.fetchval("SELECT id FROM his.departments WHERE code = 'CARDIO'")
+            prac = await conn.fetchval(
+                "INSERT INTO his.practitioners (department_id, name) VALUES ($1, 'Past Doctor') "
+                "RETURNING id",
+                dept,
+            )
+            slot = await conn.fetchval(
+                "INSERT INTO his.slots (practitioner_id, start_at, end_at) VALUES ($1, "
+                "'2025-06-02 10:00+05:30', '2025-06-02 10:10+05:30') RETURNING id",
+                prac,
+            )
+            appt = await conn.fetchval(
+                "INSERT INTO his.appointments (slot_id, patient_id, status, channel, slot_start) "
+                "VALUES ($1, $2, 'completed', 'pre_booked', '2025-06-02 10:00+05:30') RETURNING id",
+                slot,
+                fresh_patient,
+            )
+            return {"appointment_id": appt, "slot_id": slot, "practitioner_id": prac}
+        finally:
+            await conn.close()
+
+    async def remove(ids: dict[str, Any]) -> None:
+        conn = await _connect(test_database_url)
+        try:
+            await conn.execute("DELETE FROM his.appointments WHERE id = $1", ids["appointment_id"])
+            await conn.execute("DELETE FROM his.slots WHERE id = $1", ids["slot_id"])
+            await conn.execute(
+                "DELETE FROM his.practitioners WHERE id = $1", ids["practitioner_id"]
+            )
+        finally:
+            await conn.close()
+
+    ids = asyncio.run(create())
+    yield ids
+    asyncio.run(remove(ids))

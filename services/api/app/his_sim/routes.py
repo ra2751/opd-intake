@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.his_sim import repo
 from app.his_sim.schemas import AppointmentIn, AppointmentPatch, PatientIn
+from app.his_sim.status import DB_TO_FHIR, FHIR_TO_DB, is_allowed
 
 router = APIRouter()
 
@@ -96,7 +97,7 @@ def _appointment_resource(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "resourceType": "Appointment",
         "id": str(row["id"]),
-        "status": row["status"],
+        "status": DB_TO_FHIR[row["status"]],
         "start": _iso(row["slot_start"]),
         "slot": [{"reference": f"Slot/{row['slot_id']}"}],
         "participant": [
@@ -178,6 +179,32 @@ async def book_appointment(request: Request, body: AppointmentIn) -> dict[str, A
     return _appointment_resource(row)
 
 
+def _visit_resource(row: dict[str, Any]) -> dict[str, Any]:
+    """Minimal projection for visit history: date, routing target, practitioner, status only."""
+    return {
+        "resourceType": "Appointment",
+        "id": str(row["id"]),
+        "status": DB_TO_FHIR[row["status"]],
+        "start": _iso(row["slot_start"]),
+        "serviceCategory": [{"text": row["target_code"]}],
+        "practitioner": {
+            "reference": f"Practitioner/{row['practitioner_id']}",
+            "display": row["practitioner_name"],
+        },
+    }
+
+
+@router.get("/Appointment")
+async def search_visits(
+    request: Request,
+    patient: Annotated[UUID, Query()],
+    past: Annotated[bool, Query()] = False,
+) -> dict[str, Any]:
+    async with _engine(request).connect() as conn:
+        rows = await repo.visit_history(conn, patient, past)
+    return _bundle([_visit_resource(r) for r in rows])
+
+
 @router.get("/Appointment/{appointment_id}")
 async def get_appointment(request: Request, appointment_id: UUID) -> dict[str, Any]:
     async with _engine(request).connect() as conn:
@@ -191,8 +218,18 @@ async def get_appointment(request: Request, appointment_id: UUID) -> dict[str, A
 async def update_appointment(
     request: Request, appointment_id: UUID, body: AppointmentPatch
 ) -> dict[str, Any]:
+    target = FHIR_TO_DB[body.status]
     async with _engine(request).begin() as conn:
-        row = await repo.set_appointment_status(conn, appointment_id, body.status)
+        current = await repo.appointment_for_update(conn, appointment_id)
+        if current is None:
+            raise HisError(404, "not-found", "appointment not found")
+        if not is_allowed(current["status"], target):
+            raise HisError(
+                409,
+                "conflict",
+                f"cannot change appointment from {DB_TO_FHIR[current['status']]} to {body.status}",
+            )
+        row = await repo.set_appointment_status(conn, appointment_id, target)
     if row is None:
         raise HisError(404, "not-found", "appointment not found")
     return _appointment_resource(row)

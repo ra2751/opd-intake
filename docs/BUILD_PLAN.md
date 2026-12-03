@@ -59,6 +59,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 ### T6 Question bank + golden set (45 min)
 - ~10 questions per routing target in YAML (id, text, tap options, which targets it separates).
 - 100 golden cases in JSONL: 60 normal, 20 red-flag, 20 ambiguous; each with age, sex, complaint, scripted answers, expected target, expected top-2, expected red-flag.
+- **Follow-up cases:** 10 of the 60 normal cases are follow-up scenarios, each with a scripted visit history: fulfilled visit 5 days ago (asked, yes → booked); fulfilled 29 days ago (asked); fulfilled 31 days ago (not asked); fulfilled exactly 30 days ago (asked); no visit history (not asked); only a no-show or cancelled visit (not asked); latest visit is a different target (asked for that target); two visits, the newer one is 40 days old and the older one is 10 days old (asked for the 10-day visit); follow-up answered "no" (normal intake); follow-up with a red flag in the screen (emergency, no booking).
 - **Accept:** schema validation passes; class balance printed; you review 15 random cases.
 
 ### T7 LLM gateway (40 min)
@@ -68,6 +69,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 ### T8 LangGraph agent + intake API (75 min)
 - Graph per CLAUDE.md §7 with Postgres checkpointer; intake endpoints; fixed-questionnaire fallback; kill switch honoured.
 - **Accept:** end-to-end test drives 3 scripted patients (normal, red-flag, ambiguous); no LLM call after a red-flag trigger; ≤ 8 LLM calls per session; doctor card has only the allowed fields.
+- **Accept (follow-up, CLAUDE.md §7):** tests cover: fulfilled visit 10 days ago → asked, "yes" books the same routing target after the red-flag screen; visit 31 days ago → not asked; no visit → not asked; "no" → normal intake; red flag on the follow-up screen → emergency path, no booking; visit history contains no clinical fields.
 
 ### T9 Eval suite + CI gate (45 min)
 - Replay all 100 golden cases with scripted answers; six gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.

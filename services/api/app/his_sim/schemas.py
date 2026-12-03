@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 Sex = Literal["female", "male", "other"]
 Band = Literal["near", "mid", "far"]
 Channel = Literal["pre_booked", "walk_in"]
-Status = Literal["booked", "arrived", "no_show", "completed", "cancelled"]
+# FHIR Appointment vocabulary on the wire; mapped to database values in status.py.
+Status = Literal["booked", "arrived", "noshow", "fulfilled", "cancelled"]
 
 
 class PatientIn(BaseModel):

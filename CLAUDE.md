@@ -34,7 +34,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 | Layer | Choice |
 |---|---|
 | Frontend | React + Vite + TypeScript (strict), Tailwind CSS, shadcn/ui, TanStack Query, Recharts, react-i18next (English now, Hindi stretch) |
-| Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic |
+| Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic, httpx (HIS adapter client) |
 | Agent | LangGraph (single state machine, Postgres checkpointer) |
 | LLM | LiteLLM; default `gemini/gemini-flash` (latest Flash available), fallback Claude (Anthropic API) |
 | Safety | Presidio with built-in pattern recognisers only (no spaCy model), YAML red-flag rules |
@@ -126,6 +126,17 @@ Nodes:
 4. `stop_check` (code): top prob ≥ 0.80 and required fields filled, OR caps hit → summarise; else loop to `next_step`.
 5. `summarise` (LLM, structured): patient-facing plain summary + doctor card (operational fields only).
 6. Booking happens on `/confirm` via `his_adapter` (not inside the LLM loop).
+
+### Follow-up shortcut (T8)
+
+Runs after check-in and before consent-driven intake:
+1. Call `his_adapter.get_visit_history(patient_id)` (past visits only; date, routing target, practitioner, status; no clinical content).
+2. Eligible if the most recent visit with status `fulfilled` is within 30 days of today (Asia/Kolkata date).
+3. If eligible, ask: "Is this a follow-up for your <department> visit?" (`<department>` is that visit's routing target).
+4. **Yes:** run the red-flag screen (rule 2) on the screen's answers first. If clear, book a slot for the same routing target via `find_slots` and `book_appointment`, then go to summary. If a red flag fires, follow the emergency path instead.
+5. **No, or not eligible:** continue with normal intake.
+
+The follow-up answer is stored as an intake turn. It adds no field to the doctor card. The routed target of a follow-up still goes to the staff queue for accept or override (rule 3).
 
 Doctor card fields (only these): chief_complaint, duration, answers[], red_flag_result, routed_target, confidence, confirmed_by.
 

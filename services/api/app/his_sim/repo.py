@@ -53,6 +53,27 @@ INSERT_APPOINTMENT = text(
     """
 )
 
+APPOINTMENT_FOR_UPDATE = text(
+    """
+    SELECT id, slot_id, patient_id, status, channel, booked_at, slot_start, reminder_sent
+    FROM his.appointments WHERE id = :id FOR UPDATE
+    """
+)
+
+VISIT_HISTORY = text(
+    """
+    SELECT a.id, a.status, a.slot_start, d.code AS target_code,
+           p.id AS practitioner_id, p.name AS practitioner_name
+    FROM his.appointments a
+    JOIN his.slots s ON s.id = a.slot_id
+    JOIN his.practitioners p ON p.id = s.practitioner_id
+    JOIN his.departments d ON d.id = p.department_id
+    WHERE a.patient_id = :patient
+      AND (CAST(:past AS boolean) IS FALSE OR a.slot_start < now())
+    ORDER BY a.slot_start DESC
+    """
+)
+
 UPDATE_APPOINTMENT_STATUS = text(
     """
     UPDATE his.appointments SET status = :status WHERE id = :id
@@ -113,6 +134,20 @@ async def insert_appointment(
     }
     row = (await conn.execute(INSERT_APPOINTMENT, params)).mappings().one()
     return dict(row)
+
+
+async def appointment_for_update(
+    conn: AsyncConnection, appointment_id: UUID
+) -> dict[str, Any] | None:
+    row = (await conn.execute(APPOINTMENT_FOR_UPDATE, {"id": appointment_id})).mappings().first()
+    return dict(row) if row else None
+
+
+async def visit_history(
+    conn: AsyncConnection, patient_id: UUID, past: bool
+) -> list[dict[str, Any]]:
+    result = await conn.execute(VISIT_HISTORY, {"patient": patient_id, "past": past})
+    return [dict(r) for r in result.mappings()]
 
 
 async def set_appointment_status(

@@ -7,16 +7,20 @@ from app.his_adapter.client import (
     AppointmentView,
     HisClient,
     HisError,
+    HisUnavailableError,
     PatientView,
     SlotTakenError,
     SlotView,
+    VisitView,
 )
 
 __all__ = [
     "AppointmentView",
     "HisClient",
     "HisError",
+    "HisUnavailableError",
     "PatientView",
     "SlotTakenError",
     "SlotView",
+    "VisitView",
 ]
