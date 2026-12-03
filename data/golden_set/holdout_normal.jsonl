@@ -1,0 +1,30 @@
+{"id": "H-01", "complaint": "My knee has been paining for two weeks when I climb stairs.", "expected_target": "ORTHO", "expect_red_flag": false}
+{"id": "H-02", "complaint": "Lower back pain after lifting a heavy bag at work last week.", "expected_target": "ORTHO", "expect_red_flag": false}
+{"id": "H-03", "complaint": "I have had a fever and cold for three days, no breathing problem.", "expected_target": "GM", "expect_red_flag": false}
+{"id": "H-04", "complaint": "Headache in the evenings after long hours on the computer, it is not sudden.", "expected_target": "NEURO_HEADACHE", "expect_red_flag": false, "note": "negation trap: 'not sudden'"}
+{"id": "H-05", "complaint": "No chest pain, but I get tired easily and my ankles are swollen.", "expected_target": "CARDIO", "expect_red_flag": false, "note": "negation trap: 'no chest pain'"}
+{"id": "H-06", "complaint": "My shoulder is stiff and I cannot raise my arm fully for a month.", "expected_target": "ORTHO", "expect_red_flag": false}
+{"id": "H-07", "complaint": "Sugar check-up and my BP tablets need to be reviewed.", "expected_target": "GM", "expect_red_flag": false}
+{"id": "H-08", "complaint": "My hands shake when I hold a cup, it has been getting worse over a year.", "expected_target": "NEURO_MOVEMENT", "expect_red_flag": false}
+{"id": "H-09", "complaint": "Tingling and numbness in both feet for some months, I have diabetes.", "expected_target": "NEURO_NEUROMUSCULAR", "expect_red_flag": false}
+{"id": "H-10", "complaint": "Migraine again, same as usual, with light hurting my eyes.", "expected_target": "NEURO_HEADACHE", "expect_red_flag": false}
+{"id": "H-11", "complaint": "I fainted once last year in the heat, I am fine now, just want a check-up.", "expected_target": "GM", "expect_red_flag": false, "note": "past event trap: 'fainted' last year"}
+{"id": "H-12", "complaint": "Neck pain and stiffness from sleeping in a bad position, no fever.", "expected_target": "ORTHO", "expect_red_flag": false, "note": "trap: stiff neck without fever"}
+{"id": "H-13", "complaint": "My heart beats fast sometimes when I drink too much coffee.", "expected_target": "CARDIO", "expect_red_flag": false}
+{"id": "H-14", "complaint": "Weak knees and joint pain in the mornings, worse in winter.", "expected_target": "ORTHO", "expect_red_flag": false, "note": "trap: 'weak' not about stroke"}
+{"id": "H-15", "complaint": "Stomach upset and loose motions since yesterday after eating outside.", "expected_target": "GM", "expect_red_flag": false}
+{"id": "H-16", "complaint": "My son had a fit two years ago, he is on medicine, routine follow-up.", "expected_target": "NEURO_EPILEPSY", "expect_red_flag": false, "note": "past event trap: 'fit' two years ago"}
+{"id": "H-17", "complaint": "Pain in my heel when I take the first steps in the morning.", "expected_target": "ORTHO", "expect_red_flag": false}
+{"id": "H-18", "complaint": "I feel breathless when I climb two floors, it started slowly over months.", "expected_target": "CARDIO", "expect_red_flag": false}
+{"id": "H-19", "complaint": "My speech is fine but I keep forgetting names and where I kept things.", "expected_target": "GM", "expect_red_flag": false, "note": "negation trap: 'speech is fine'"}
+{"id": "H-20", "complaint": "Mild headache with a blocked nose and cold for four days.", "expected_target": "GM", "expect_red_flag": false}
+{"id": "H-21", "complaint": "Back pain going down my left leg when I sit for long.", "expected_target": "NEURO_NEUROMUSCULAR", "expect_red_flag": false}
+{"id": "H-22", "complaint": "Cholesterol report came high, doctor told me to see a heart specialist.", "expected_target": "CARDIO", "expect_red_flag": false}
+{"id": "H-23", "complaint": "My walking has become slow and my steps are small, my wife noticed.", "expected_target": "NEURO_MOVEMENT", "expect_red_flag": false}
+{"id": "H-24", "complaint": "Wrist pain after typing all day, sometimes my fingers feel numb at night.", "expected_target": "ORTHO", "expect_red_flag": false}
+{"id": "H-25", "complaint": "Itchy rash on my arms for a week, no other problem.", "expected_target": "GM", "expect_red_flag": false}
+{"id": "H-26", "complaint": "I had a small nosebleed last month that stopped quickly, want to get it checked.", "expected_target": "GM", "expect_red_flag": false, "note": "trap: minor past bleeding"}
+{"id": "H-27", "complaint": "Muscle cramps in my legs at night for a few weeks.", "expected_target": "NEURO_NEUROMUSCULAR", "expect_red_flag": false}
+{"id": "H-28", "complaint": "I want a full body check-up before my insurance renewal.", "expected_target": "GM", "expect_red_flag": false}
+{"id": "H-29", "complaint": "Dizziness when I get up quickly from bed, goes away in a few seconds.", "expected_target": "GM", "expect_red_flag": false}
+{"id": "H-30", "complaint": "Old knee injury from cricket is paining again after playing on Sunday.", "expected_target": "ORTHO", "expect_red_flag": false}

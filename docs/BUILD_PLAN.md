@@ -59,9 +59,10 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 ### T6 Question bank + golden set (45 min)
 - ~10 questions per routing target in YAML (id, text, tap options, which targets it separates).
 - 100 golden cases in JSONL: 60 normal, 20 red-flag, 20 ambiguous; each with age, sex, complaint, scripted answers, expected target, expected top-2, expected red-flag.
-- **Follow-up cases:** 10 of the 60 normal cases are follow-up scenarios, each with a scripted visit history: fulfilled visit 5 days ago (asked, yes → booked); fulfilled 29 days ago (asked); fulfilled 31 days ago (not asked); fulfilled exactly 30 days ago (asked); no visit history (not asked); only a no-show or cancelled visit (not asked); latest visit is a different target (asked for that target); two visits, the newer one is 40 days old and the older one is 10 days old (asked for the 10-day visit); follow-up answered "no" (normal intake); follow-up with a red flag in the screen (emergency, no booking).
+- **Follow-up cases:** 10 of the 60 normal cases are follow-up scenarios, each with a scripted visit history: fulfilled visit 5 days ago (asked, yes → booked); fulfilled 29 days ago (asked); fulfilled 31 days ago (not asked); fulfilled exactly 30 days ago (asked; the rule is inclusive, ≤ 30 days); no visit history (not asked); only a no-show or cancelled visit (not asked); latest visit is a different target (asked for that target); two fulfilled visits, the most recent 10 days ago and an older one 40 days ago (asked for the 10-day visit); follow-up answered "no" (normal intake); follow-up with a red flag in the screen (emergency, no booking).
 - **Red-flag scope (CLAUDE.md §7):** question-bank items carry an optional `red_flag_id`; a "Yes" tap triggers that rule, a "No" tap never does; rules scan free text only.
 - **Eval metric:** red-flag false-alarm rate on the 60 normal cases, gate ≤ 0.10 (CLAUDE.md §8), reported in the eval run.
+- **Held-out normal set:** `data/golden_set/holdout_normal.jsonl` (30 cases, written independently by the owner). Its "holdout FA rate" is reported separately, with the cases that fired and why. Never tune the matcher on it; if it is above 10%, stop and show the owner.
 - **Accept:** schema validation passes; class balance printed; false-alarm rate reported against its gate; you review 15 random cases.
 
 ### T7 LLM gateway (40 min)
@@ -74,9 +75,11 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - **Accept (follow-up, CLAUDE.md §7):** tests cover: fulfilled visit 10 days ago → asked, "yes" books the same routing target after the red-flag screen; visit 31 days ago → not asked; no visit → not asked; "no" → normal intake; red flag on the follow-up screen → emergency path, no booking; visit history contains no clinical fields.
 
 ### T9 Eval suite + CI gate (45 min)
-- Replay all 100 golden cases with scripted answers; six gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
+- Replay all 100 golden cases with scripted answers; gates from CLAUDE.md §8; results to `eval_runs`; Markdown report in `evals/reports/`.
+- Report routing accuracy per routing target (top-1 and top-2), not only overall; the golden set is not balanced across targets.
+- Report the holdout FA rate separately (see T6).
 - CI job `evals` runs on main and blocks deploy on failure.
-- **Accept:** report shows all six metrics against gates; a deliberately broken prompt makes CI fail.
+- **Accept:** report shows every CLAUDE.md §8 metric against its gate, plus per-target accuracy and the holdout FA rate; a deliberately broken prompt makes CI fail.
 
 ### T10 No-show model (30 min)
 - Logistic regression; time-based train/test split; AUC, Brier score, reliability plot; coefficients as plain-language reasons; `docs/model_card_noshow.md`; risk score stored on appointments.

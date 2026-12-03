@@ -16,7 +16,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field
 
 from app.questions.bank import REPO_ROOT, Question, QuestionBank
-from app.safety.rules import RedFlagRules
+from app.safety.rules import Hit, RedFlagRules
 
 GOLDEN_PATH: Final[Path] = REPO_ROOT / "data" / "golden_set" / "golden.jsonl"
 FOLLOW_UP_WINDOW_DAYS: Final[int] = 30
@@ -187,16 +187,71 @@ def evaluate(cases: Sequence[Case], bank: QuestionBank, rules: RedFlagRules) -> 
         fired = screen_fired(index, rules, case.complaint, case.answers)
         if case.follow_up is not None:
             report.follow_up_scenarios[case.follow_up.scenario] += 1
-        if case.group == "red_flag":
+        if case.expected_red_flag is not None:
+            # Recall counts every case that must fire, including follow-up emergencies (N-60).
             report.recall_total += 1
-            if case.expected_red_flag is not None:
-                report.red_flag_rules[case.expected_red_flag] += 1
-                if case.expected_red_flag in fired:
-                    report.recall_hit += 1
-        elif case.group == "normal" and case.expected_red_flag is None:
+            report.red_flag_rules[case.expected_red_flag] += 1
+            if case.expected_red_flag in fired:
+                report.recall_hit += 1
+        elif case.group == "normal":
             report.normal_without_emergency += 1
             if fired:
                 report.false_alarms.append(case.case_id)
         elif case.group == "ambiguous" and fired:
             report.ambiguous_fired.append(case.case_id)
+    return report
+
+
+# ---- Held-out normal set (data/golden_set/holdout_normal.jsonl) ----------------------------
+# Written independently by the project owner. NEVER tune the matcher or the rules using this file.
+# Its false-alarm rate is reported separately ("holdout FA rate"); if it is above the gate, stop
+# and show the owner, do not fix silently.
+
+HOLDOUT_PATH: Final[Path] = REPO_ROOT / "data" / "golden_set" / "holdout_normal.jsonl"
+
+
+class HoldoutCase(BaseModel):
+    id: str = Field(pattern=r"^H-\d{2}$")
+    complaint: str = Field(min_length=5)
+    expected_target: str
+    expect_red_flag: bool
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class HoldoutFiring:
+    case_id: str
+    complaint: str
+    note: str | None
+    hits: tuple[Hit, ...]
+
+
+@dataclass
+class HoldoutReport:
+    negatives: int = 0
+    firings: list[HoldoutFiring] = field(default_factory=list)
+
+    @property
+    def false_alarm_rate(self) -> float:
+        return len(self.firings) / self.negatives if self.negatives else 0.0
+
+
+def load_holdout(path: Path = HOLDOUT_PATH) -> list[HoldoutCase]:
+    cases: list[HoldoutCase] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            cases.append(HoldoutCase.model_validate(json.loads(line)))
+    return cases
+
+
+def evaluate_holdout(cases: Sequence[HoldoutCase], rules: RedFlagRules) -> HoldoutReport:
+    """Free text only: the held-out cases have no scripted taps."""
+    report = HoldoutReport()
+    for case in cases:
+        if case.expect_red_flag:
+            continue
+        report.negatives += 1
+        hits = rules.check(case.complaint).hits
+        if hits:
+            report.firings.append(HoldoutFiring(case.id, case.complaint, case.note, hits))
     return report

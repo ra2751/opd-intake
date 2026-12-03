@@ -67,6 +67,11 @@ POSITIVES: list[tuple[str, str]] = [
     ("RF-BLEED-01", "coughing up blood since morning"),
     ("RF-BLEED-01", "vomiting blood"),
     ("RF-BLEED-01", "heavy bleding from the cut"),  # typo
+    # stiff neck with fever and/or headache
+    ("RF-MENINGITIS-01", "stiff neck and fever since yesterday"),
+    ("RF-MENINGITIS-01", "I have a headache and my neck is stiff"),
+    ("RF-MENINGITIS-01", "I cant bend my neck and I have a high temperature"),
+    ("RF-MENINGITIS-01", "stif neck with a fevr"),  # typos
 ]
 
 # Per-rule negatives: near-misses that must not fire that rule.
@@ -110,6 +115,11 @@ NEGATIVES_BY_RULE: dict[str, list[str]] = {
     "RF-BLEED-01": [
         "bleeding gums while brushing",  # bleeding, not heavy
         "a small cut on my finger, cleaned it",  # cut, no heavy bleeding
+    ],
+    "RF-MENINGITIS-01": [
+        "stiff neck after sleeping badly",  # stiff neck alone
+        "my neck is stiff from the computer",  # stiff neck alone
+        "fever and headache since yesterday",  # fever and headache, no stiff neck
     ],
 }
 
@@ -184,17 +194,18 @@ def test_every_rule_family_is_in_the_brief() -> None:
         "severe breathing difficulty",
         "loss of consciousness",
         "heavy bleeding",
+        "stiff neck with fever or headache",
     }
 
 
 def test_file_header_and_version() -> None:
     data = yaml.safe_load(Path(RULES_PATH).read_text(encoding="utf-8"))
     assert data["header"] == "not clinically validated — demo only"
-    assert RULES.version == data["version"] == 2
+    assert RULES.version == data["version"] == 3
 
 
 def test_result_reports_rules_version() -> None:
-    assert RULES.check("I cant breathe").rules_version == 2
+    assert RULES.check("I cant breathe").rules_version == 3
 
 
 def test_apostrophes_and_case_are_ignored() -> None:

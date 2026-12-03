@@ -260,7 +260,7 @@ def build_cases() -> list[dict[str, Any]]:
             "normal",
             46,
             "F",
-            "My heart is racing and I feel palpitations at night.",
+            "My heart is racing and pounding at night.",
             {"ca_05": "Yes"},
             "CARDIO",
             ("CARDIO", "GM"),
@@ -859,8 +859,9 @@ def build_cases() -> list[dict[str, Any]]:
         )
     )
 
-    # ---- Red-flag, 20 cases: 2 per rule. Text cases fire from the complaint; tap cases fire
-    #      from a Yes tap on the red-flag question. ----
+    # ---- Red-flag, 20 cases. Text cases fire from the complaint; tap cases fire from a Yes tap
+    #      on the red-flag question. Every rule has at least one case; RF-CARDIAC-01's tap path
+    #      is covered by follow-up case N-60, which also counts in red-flag recall. ----
     add(
         case(
             "R-01",
@@ -878,13 +879,13 @@ def build_cases() -> list[dict[str, Any]]:
         case(
             "R-02",
             "red_flag",
-            58,
+            24,
             "F",
-            "I feel unwell since this morning, sweating a lot.",
-            {"ca_09": "Yes"},
-            "CARDIO",
-            ("CARDIO", "GM"),
-            "RF-CARDIAC-01",
+            "Fever and a bad headache since yesterday, and I have a stiff neck.",
+            {},
+            "GM",
+            ("GM", "NEURO_HEADACHE"),
+            "RF-MENINGITIS-01",
         )
     )
     add(

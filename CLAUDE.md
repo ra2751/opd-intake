@@ -138,7 +138,7 @@ Nodes:
 
 Runs after check-in and before consent-driven intake:
 1. Call `his_adapter.get_visit_history(patient_id)` (past visits only; date, routing target, practitioner, status; no clinical content).
-2. Eligible if the most recent visit with status `fulfilled` is within 30 days of today (Asia/Kolkata date).
+2. Eligible if the most recent visit with status `fulfilled` is 30 days or fewer before today (Asia/Kolkata date). Inclusive: day 30 is asked, day 31 is not.
 3. If eligible, ask: "Is this a follow-up for your <department> visit?" (`<department>` is that visit's routing target).
 4. **Yes:** run the red-flag screen (rule 2) on the screen's answers first. If clear, book a slot for the same routing target via `find_slots` and `book_appointment`, then go to summary. If a red flag fires, follow the emergency path instead.
 5. **No, or not eligible:** continue with normal intake.
@@ -160,6 +160,8 @@ Doctor card fields (only these): chief_complaint, duration, answers[], red_flag_
 | Latency per question p95 | ≤ 3 s |
 
 CI fails if any gate fails. Evals write results to `eval_runs`.
+
+Red-flag recall counts every case that must fire, including follow-up emergencies. The false-alarm gate is measured on the golden normal cases. The held-out set `data/golden_set/holdout_normal.jsonl` was written independently: report its "holdout FA rate" separately, **never tune the matcher on it**, and if it is above 10%, stop and show the owner.
 
 ## 9. Commands
 

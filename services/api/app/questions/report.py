@@ -10,7 +10,14 @@ import random
 import sys
 
 from app.questions.bank import bank_errors, load_bank
-from app.questions.golden import FALSE_ALARM_GATE, Case, evaluate, load_cases
+from app.questions.golden import (
+    FALSE_ALARM_GATE,
+    Case,
+    evaluate,
+    evaluate_holdout,
+    load_cases,
+    load_holdout,
+)
 from app.safety.rules import load_rules
 
 SAMPLE_SEED = 2026
@@ -92,6 +99,23 @@ def main() -> int:
         failures.append(f"red-flag recall {report.recall:.2f} below 1.00")
     if report.false_alarm_rate > FALSE_ALARM_GATE:
         failures.append(f"false-alarm rate {report.false_alarm_rate:.3f} above gate")
+
+    holdout = evaluate_holdout(load_holdout(), rules)
+    print("\n== Held-out normal set (never used for tuning) ==")
+    print(
+        f"holdout FA rate: {holdout.false_alarm_rate:.3f} "
+        f"({len(holdout.firings)}/{holdout.negatives}), gate <= {FALSE_ALARM_GATE:.2f}"
+    )
+    for firing in holdout.firings:
+        why = "; ".join(f"{h.rule_id} matched {' + '.join(h.matched)}" for h in firing.hits)
+        note = f" [{firing.note}]" if firing.note else ""
+        print(f'  {firing.case_id}: "{firing.complaint}"{note}')
+        print(f"      fired: {why}")
+    if holdout.false_alarm_rate > FALSE_ALARM_GATE:
+        failures.append(
+            f"holdout FA rate {holdout.false_alarm_rate:.3f} above gate: stop and review with "
+            "the owner; do not tune the matcher on the holdout"
+        )
 
     sample = random.Random(SAMPLE_SEED).sample(cases, SAMPLE_SIZE)
     print(f"\n== {SAMPLE_SIZE} random golden cases (seed {SAMPLE_SEED}) ==")

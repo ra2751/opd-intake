@@ -95,3 +95,32 @@ def test_bank_rejects_duplicate_ids() -> None:
                 {"id": "gm_01", "text": "Do you have a cough?", "separates": ["GM"]},
             ]
         )
+
+
+# Wording rule (data/question_bank/questions.yaml): plain words a school student understands;
+# any medical term is explained in brackets.
+BANNED_TERMS = ("palpitation", "emg", "tia", "exert", "procedure", "episode", "syncope", "angina")
+MUST_EXPLAIN = {
+    "seizure": "fit (seizure)",
+    "constipation": "constipation (",
+    "mini stroke": "mini stroke (",
+}
+
+
+@pytest.mark.parametrize("question", BANK.questions, ids=lambda q: q.id)
+def test_question_uses_plain_words(question: Question) -> None:
+    words = question.text.lower().replace("?", " ").replace(",", " ").split()
+    for term in BANNED_TERMS:
+        assert not any(w.startswith(term) for w in words), (question.id, term)
+    text = question.text.lower()
+    for term, explained in MUST_EXPLAIN.items():
+        if term in text:
+            assert explained in text, (question.id, term)
+
+
+@pytest.mark.parametrize("code", sorted(load_bank().targets))
+def test_department_names_explain_medical_words(code: str) -> None:
+    name = BANK.targets[code]
+    for term in ("Orthopaedics", "Cardiology", "Neurology"):
+        if term in name:
+            assert f"{term} (" in name, (code, name)

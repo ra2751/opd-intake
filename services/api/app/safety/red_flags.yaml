@@ -12,7 +12,7 @@
 #
 # Bump version when any rule changes; it is recorded on every red-flag result.
 
-version: 2
+version: 3
 header: "not clinically validated — demo only"
 
 # Everyday words that sit one edit from a rule word. Never corrected to a rule word, so 'week'
@@ -26,6 +26,7 @@ common_words:
   - every
   - worse
   - finding
+  - sleeping
 
 rules:
   # Chest pain or pressure, with pain spreading to the arm, jaw, shoulder, neck or back.
@@ -121,3 +122,14 @@ rules:
       - [heavy bleeding, bleeding heavily, bleeding a lot, bleeding badly, wont stop bleeding,
          not stopping bleeding, blood gushing, gushing blood, soaked in blood, vomiting blood,
          coughing up blood, coughing blood, passing blood, lots of blood, losing a lot of blood]
+
+  # Stiff neck together with fever and/or headache. A stiff neck on its own does not fire.
+  - id: RF-MENINGITIS-01
+    family: stiff neck with fever or headache
+    description: Stiff neck together with fever and/or headache
+    all_of:
+      - [stiff neck, neck stiffness, neck is stiff, neck is very stiff, neck feels stiff,
+         stiffness in my neck, cant bend my neck, cannot bend my neck, cant move my neck,
+         cannot move my neck]
+      - [fever, feverish, high temperature, temperature, headache, headaches, head pain,
+         head is splitting]

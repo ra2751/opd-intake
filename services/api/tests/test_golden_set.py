@@ -11,9 +11,12 @@ from app.questions.golden import (
     FALSE_ALARM_GATE,
     GOLDEN_PATH,
     Case,
+    Visit,
     case_errors,
     evaluate,
+    follow_up_outcome,
     load_cases,
+    load_holdout,
 )
 from app.safety.rules import load_rules
 
@@ -81,14 +84,48 @@ def test_follow_up_booking_targets_the_asked_department() -> None:
         assert case.expected_target == case.follow_up.asked_target
 
 
-def test_red_flag_recall_is_one() -> None:
-    assert REPORT.recall_total == 20
+def test_red_flag_recall_is_one_including_follow_up_emergency() -> None:
+    # 20 red-flag cases plus N-60, the follow-up whose screen fires.
+    assert REPORT.recall_total == 21
     assert REPORT.recall == 1.0
 
 
-def test_each_red_flag_rule_has_two_cases() -> None:
+def test_every_red_flag_rule_has_a_case() -> None:
     for rule in RULES.rules:
-        assert REPORT.red_flag_rules[rule.id] == 2, rule.id
+        assert REPORT.red_flag_rules[rule.id] >= 1, rule.id
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "asked"), [(0, True), (10, True), (29, True), (30, True), (31, False)]
+)
+def test_follow_up_window_is_inclusive_of_day_30(days_ago: int, asked: bool) -> None:
+    outcome = follow_up_outcome([Visit(days_ago=days_ago, target="GM", status="fulfilled")])
+    assert outcome == ((True, "GM") if asked else (False, None))
+
+
+def test_follow_up_ignores_noshow_and_cancelled_visits() -> None:
+    visits = [
+        Visit(days_ago=2, target="GM", status="noshow"),
+        Visit(days_ago=3, target="GM", status="cancelled"),
+    ]
+    assert follow_up_outcome(visits) == (False, None)
+
+
+def test_follow_up_asks_about_the_most_recent_fulfilled_visit() -> None:
+    visits = [
+        Visit(days_ago=40, target="ORTHO", status="fulfilled"),
+        Visit(days_ago=10, target="GM", status="fulfilled"),
+    ]
+    assert follow_up_outcome(visits) == (True, "GM")
+
+
+def test_holdout_file_is_valid() -> None:
+    # Schema only. The holdout is never used to tune the matcher; its false-alarm rate is
+    # reported by `python -m app.questions.report`, not gated here.
+    holdout = load_holdout()
+    assert len(holdout) == 30
+    assert len({c.id for c in holdout}) == 30
+    assert {c.expected_target for c in holdout} <= set(BANK.targets)
 
 
 def test_red_flag_false_alarm_rate_is_under_gate() -> None:

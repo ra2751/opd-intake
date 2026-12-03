@@ -5,18 +5,19 @@
 #              wording is never scanned for red flags (CLAUDE.md §7, red-flag scope).
 # options: default is Yes / No.
 #
+# Wording rule: plain words a school student understands; explain any medical term in brackets.
 # Demo content, not clinically validated.
 
 version: 1
 targets:
   GM: General Medicine
-  ORTHO: Orthopaedics
-  CARDIO: Cardiology
-  NEURO_STROKE: Neurology (stroke)
-  NEURO_EPILEPSY: Neurology (fits)
-  NEURO_MOVEMENT: Neurology (movement)
-  NEURO_HEADACHE: Neurology (headache)
-  NEURO_NEUROMUSCULAR: Neurology (nerves and muscles)
+  ORTHO: Orthopaedics (bones and joints)
+  CARDIO: Cardiology (heart)
+  NEURO_STROKE: Neurology (brain and nerves) - stroke
+  NEURO_EPILEPSY: Neurology (brain and nerves) - fits
+  NEURO_MOVEMENT: Neurology (brain and nerves) - shaking and movement
+  NEURO_HEADACHE: Neurology (brain and nerves) - headache
+  NEURO_NEUROMUSCULAR: Neurology (brain and nerves) - nerves and muscles
 
 questions:
   # ---- General Medicine ----
@@ -60,7 +61,7 @@ questions:
     text: Do you have chest pain, chest pressure or a tight chest?
     separates: [CARDIO]
   - id: ca_02
-    text: Does the chest pain come on when you walk, climb stairs or exert yourself?
+    text: Does the chest pain come on when you walk, climb stairs or do hard work?
     separates: [CARDIO]
   - id: ca_03
     text: Do you get breathless when you lie flat or wake up at night?
@@ -69,13 +70,13 @@ questions:
     text: Are your legs or ankles swollen?
     separates: [CARDIO]
   - id: ca_05
-    text: Does your heart race or pound, or do you get palpitations?
+    text: Do you feel your heart racing or pounding?
     separates: [CARDIO]
   - id: ca_06
     text: Do you have high blood pressure?
     separates: [CARDIO, NEURO_STROKE]
   - id: ca_07
-    text: Have you had a heart problem, heart attack or heart procedure before?
+    text: Have you had a heart problem, heart attack or heart operation before?
     separates: [CARDIO]
   - id: ca_08
     text: Do you feel dizzy when you stand up?
@@ -142,7 +143,7 @@ questions:
     text: Do you have trouble seeing out of one or both eyes?
     separates: [NEURO_STROKE]
   - id: ns_06
-    text: Have you had a stroke or a mini stroke before?
+    text: Have you had a stroke, or a mini stroke (a short stroke that gets better by itself)?
     separates: [NEURO_STROKE]
   - id: ns_07
     text: Do you have trouble with balance or walking steadily?
@@ -160,7 +161,7 @@ questions:
 
   # ---- Neurology (fits) ----
   - id: ne_01
-    text: Have you had a fit or a seizure before?
+    text: Have you ever had a fit (seizure)?
     separates: [NEURO_EPILEPSY]
   - id: ne_02
     text: Is the fit still going on right now?
@@ -173,19 +174,19 @@ questions:
     text: Do your arms or legs jerk or shake when you cannot control them?
     separates: [NEURO_EPILEPSY, NEURO_MOVEMENT]
   - id: ne_05
-    text: Do you wet yourself or bite your tongue during an episode?
+    text: Do you wet yourself or bite your tongue during an attack?
     separates: [NEURO_EPILEPSY]
   - id: ne_06
-    text: Are you taking medicine for fits or seizures now?
+    text: Are you taking medicine for fits now?
     separates: [NEURO_EPILEPSY]
   - id: ne_07
-    text: Has someone seen you have an episode and told you about it?
+    text: Has someone seen you have an attack and told you about it?
     separates: [NEURO_EPILEPSY]
   - id: ne_08
-    text: Do you notice a strange smell or feeling before an episode?
+    text: Do you notice a strange smell or feeling before an attack?
     separates: [NEURO_EPILEPSY, NEURO_HEADACHE]
   - id: ne_09
-    text: Do your episodes happen while you are asleep?
+    text: Do your attacks happen while you are asleep?
     separates: [NEURO_EPILEPSY]
   - id: ne_10
     text: Have you missed doses of your fit medicine?
@@ -211,7 +212,7 @@ questions:
     text: Do you act out your dreams or shout in your sleep?
     separates: [NEURO_MOVEMENT]
   - id: nm_07
-    text: Have you had constipation for a long time?
+    text: Have you had constipation (hard stools, or not passing stool for days) for a long time?
     separates: [NEURO_MOVEMENT, GM]
   - id: nm_08
     text: Do you lose your balance and fall often?
@@ -247,8 +248,9 @@ questions:
     separates: [NEURO_HEADACHE]
     red_flag_id: RF-HEADACHE-01
   - id: nh_08
-    text: Do you have a stiff neck or a fever with the headache?
+    text: Is your neck stiff, along with a fever or a headache?
     separates: [NEURO_HEADACHE, GM]
+    red_flag_id: RF-MENINGITIS-01
   - id: nh_09
     text: Do you get headaches several days a week?
     separates: [NEURO_HEADACHE]
@@ -285,5 +287,5 @@ questions:
     text: Does anyone in your family have a muscle disease?
     separates: [NEURO_NEUROMUSCULAR]
   - id: nn_10
-    text: Have you had a nerve test or an EMG before?
+    text: Have you had a nerve test before?
     separates: [NEURO_NEUROMUSCULAR]
