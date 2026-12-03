@@ -27,6 +27,12 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 
 ## Thu 3 Dec — Data, simulated HIS, safety rules
 
+### T2b Local test database with Docker (20 min, before T3)
+- `docker-compose.yml` with a Postgres 17 service (same major version as Supabase) for tests only.
+- `TEST_DATABASE_URL` in `.env` points at it; integration tests use `TEST_DATABASE_URL`, never the Supabase `DATABASE_URL`. Tests run `alembic upgrade head` on the test database first.
+- CI: add the same Postgres image as a GitHub Actions service container, so integration tests run on every push instead of skipping.
+- **Accept:** `docker compose up -d` then `uv run pytest` passes with zero skipped integration tests locally; the CI run shows integration tests executed, not skipped; no test touches Supabase.
+
 ### T2 Database schema + migrations (40 min)
 - Alembic migrations for the `his` and `app` schemas (CLAUDE.md §5) against Supabase.
 - **Accept:** `alembic upgrade head` runs clean; the app role cannot UPDATE or DELETE `audit_log`.
@@ -92,7 +98,8 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 ## Sun 6 Dec — Deploy, governance pack, demo
 
 ### T13 Deploy + CD (75 min)
-- Render (API, Docker), Vercel (web), Supabase; secrets in platform env vars; `deploy.yml` deploys only after CI + evals pass; CORS locked to the Vercel domain.
+- First build and run the API image locally: `docker build -t opd-api services/api` then `docker run --env-file .env -p 8000:8000 opd-api`, and pass the health check plus one full intake session against it.
+- Render (API, same Dockerfile), Vercel (web), Supabase; secrets in platform env vars; `deploy.yml` deploys only after CI + evals pass; CORS locked to the Vercel domain.
 - **Accept:** public URLs work end to end; a push with a failing test does not deploy.
 
 ### T14 Governance pack (30 min)
