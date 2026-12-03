@@ -34,3 +34,8 @@ def resolve_migration_target(migrate_target: str | None, command: str | None) ->
     raise MigrationTargetError(
         f"MIGRATE_TARGET must be 'supabase' or unset (local), not {migrate_target!r}."
     )
+
+
+def resolve_runtime_target(setting: str | None) -> MigrationTarget:
+    """Target for the running API (DB_TARGET). Same rules as migrations, with no downgrade case."""
+    return resolve_migration_target(setting, None)
