@@ -9,7 +9,8 @@ queue. All people, phones and records are synthetic.
 From the repository root (the generator imports `app.db` for the target rule):
 
 ```bash
-docker compose up -d                                              # local test database
+make db && make seed        # local test database, then seed 42
+# or directly:
 PYTHONPATH=services/api uv run --project services/api python -m data.generators.seed --seed 42
 PYTHONPATH=services/api uv run --project services/api python -m data.generators.seed --seed 42 --dry-run
 ```
@@ -59,7 +60,7 @@ is labelled as one. Replace it when a verified source is found.
 - **Cancellations:** 4% of past appointments.
 - **Today's queue:** 60% of today's appointments are already "arrived".
 
-## No-show model used to generate outcomes
+## No-show model used to generate outcomes (assumption, not a sourced figure)
 
 For each past, non-cancelled visit:
 

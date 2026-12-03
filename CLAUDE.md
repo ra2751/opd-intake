@@ -85,6 +85,7 @@ In production it is a separate system.
 
 Schema `his` (simulated HIS): `patients`, `practitioners`, `departments`, `slots`,
 `appointments` (status: booked | arrived | no_show | completed | cancelled; channel: pre_booked | walk_in; booked_at, slot_start).
+Also: `patients.distance_band` (near | mid | far; no-show model feature) and `appointments.reminder_sent` (boolean; no-show model feature).
 
 Schema `app`:
 - `intake_sessions` (id, patient_ref, consent_at, status, suggested_target, confidence, top2, final_target, decided_by, override_reason, token_no, slot_id)
@@ -144,11 +145,18 @@ CI fails if any gate fails. Evals write results to `eval_runs`.
 ## 9. Commands
 
 ```
-# backend
+# Shortcuts (Makefile). Migrations, seed and tests use the local Docker database by default.
+make db        # start the local Postgres 17 test database (docker compose)
+make test      # pytest, including integration tests
+make check     # tests + ruff (API and data) + mypy (app, tests)
+make migrate   # alembic upgrade head on the local database (MIGRATE_TARGET=supabase for Supabase)
+make seed      # migrate, then seed the local HIS with synthetic data, seed 42
+make run       # uvicorn with reload
+
+# underlying commands
 cd services/api && uv sync && uv run pytest && uv run ruff check . && uv run mypy app tests
 uv run uvicorn app.main:app --reload
-# data
-uv run python -m data.generators.seed --seed 42
+PYTHONPATH=services/api uv run --project services/api python -m data.generators.seed --seed 42
 # evals
 uv run pytest evals -m eval
 # frontend

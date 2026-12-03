@@ -1,0 +1,23 @@
+# Shortcuts. Migrations, seed and tests use the local Docker database by default (CLAUDE.md §2, rule 10).
+# Supabase is used only with MIGRATE_TARGET=supabase, and never for downgrades.
+API := services/api
+
+.PHONY: db test check migrate seed run
+
+db:
+	docker compose up -d --wait
+
+test: db
+	cd $(API) && uv run pytest
+
+check: test
+	cd $(API) && uv run ruff check . && uv run ruff check ../../data --config pyproject.toml && uv run mypy app tests
+
+migrate: db
+	cd $(API) && uv run alembic upgrade head
+
+seed: migrate
+	PYTHONPATH=$(API) uv run --project $(API) python -m data.generators.seed --seed 42
+
+run:
+	cd $(API) && uv run uvicorn app.main:app --reload
