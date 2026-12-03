@@ -144,7 +144,7 @@ CI fails if any gate fails. Evals write results to `eval_runs`.
 
 ```
 # backend
-cd services/api && uv sync && uv run pytest && uv run ruff check . && uv run mypy app
+cd services/api && uv sync && uv run pytest && uv run ruff check . && uv run mypy app tests
 uv run uvicorn app.main:app --reload
 # data
 uv run python -m data.generators.seed --seed 42
