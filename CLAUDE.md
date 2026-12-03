@@ -159,7 +159,8 @@ cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck
 `DATABASE_URL` (Supabase Session pooler, port 5432), `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (new name for the anon key),
 `SUPABASE_JWT_SECRET` (optional: prefer verifying tokens with Supabase's JWKS public keys at `<SUPABASE_URL>/auth/v1/.well-known/jwks.json`), `GEMINI_API_KEY`,
 `ANTHROPIC_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`,
-`HIS_BASE_URL`, `CLINICAL_MODULE_ENABLED=false`, `USD_INR_RATE`.
+`HIS_BASE_URL`, `CLINICAL_MODULE_ENABLED=false`, `USD_INR_RATE`,
+`TEST_DATABASE_URL` (local Docker test database for integration tests; never Supabase).
 
 ## 11. How to work
 
