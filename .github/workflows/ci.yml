@@ -35,6 +35,7 @@ jobs:
           cache-dependency-glob: services/api/uv.lock
       - run: uv sync --locked
       - run: uv run ruff check .
+      - run: uv run ruff check ../../data --config pyproject.toml
       - run: uv run mypy app tests
       - name: pytest (integration tests must run, not skip)
         run: uv run pytest -rs

@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.13",
     "asyncpg>=0.29",
+    "faker>=30",
     "fastapi>=0.115",
     "sqlalchemy[asyncio]>=2.0",
     "uvicorn>=0.30",
@@ -36,6 +37,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.12"
 strict = true
 files = ["app", "tests"]
+mypy_path = "../.."  # the repo-root data/ package
 
 [[tool.mypy.overrides]]
 module = ["asyncpg", "asyncpg.*"]
@@ -43,6 +45,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["../.."]  # makes the repo-root data/ package importable
 addopts = "-ra --strict-markers"
 markers = [
     "eval: evaluation suite (run with -m eval)",
