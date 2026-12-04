@@ -126,7 +126,7 @@ FIXED_QUESTIONS: Final[dict[str, tuple[str, ...]]] = {
     "abdomen": ("sm_02", "sm_01", "sm_03", "ur_01", "fc_02"),
     "back": ("ob_01", "ob_02", "ob_03", "ob_05", "on_02", "oj_03", "nv_02"),
     "arm": ("os_01", "os_02", "ow_03", "ow_04", "nv_01", "oj_03", "oi_04", "nv_02"),
-    "leg": ("oj_02", "oj_01", "oj_03", "oj_04", "nv_01"),
+    "leg": ("oj_02", "ol_02", "oj_01", "ol_01", "oj_03", "oj_04", "ol_03", "nv_01"),
     "general": ("fc_01", "fc_02", "fc_03", "gm_05", "sm_01"),
 }
 

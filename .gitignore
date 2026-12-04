@@ -9,3 +9,6 @@ dist/
 
 # T10b: candidate golden cases (not approved; hold session text)
 data/golden_set/candidates/
+
+# Free scripted eval output (make eval): local only; the paid runs are the evidence
+evals/reports/*-scripted-*

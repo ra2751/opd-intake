@@ -220,6 +220,24 @@ def _stem(word: str) -> str:
     return word
 
 
+# Words about how long or when (T12): the chief complaint never carries them, because the doctor
+# card's duration field is filled by code from the patient's own words.
+_TIME_WORDS: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:since|ago|for\s+(?:a|an|one|two|three|four|five|six|seven|\d+|few|several|some|many"
+    r"|the\s+(?:last|past))\b|(?:last|past|this|next)\s+(?:few\s+)?\w*\s*"
+    r"(?:days?|weeks?|months?|years?|night|morning|evening)|yesterday|today|tonight|tomorrow"
+    r"|days?|weeks?|months?|years?|yrs?|hours?|hrs?|minutes?|mins?|fortnight|morning|evening"
+    r"|night|recently|lately|onwards?|daily|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b",
+    re.IGNORECASE,
+)
+
+
+def mentions_time(text: str) -> str | None:
+    """The first duration or time word in `text` (a chief complaint), or None."""
+    found = _TIME_WORDS.search(text)
+    return found.group(0) if found else None
+
+
 def words_not_from_patient(text: str, sources: Sequence[str]) -> list[str]:
     """Words in `text` (a chief complaint) that the patient did not use: not in the complaint,
     a free-text answer, or a question they answered Yes to. Plural/tense endings, number words

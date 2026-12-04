@@ -15,7 +15,8 @@
 # needs:       only offered if the complaint or answers mention one of these words.
 # body_part:   a regex: only offered if the complaint or answers name this body part (on top of
 #              `needs`). Questions about one body part (shoulder, back, neck, hand and wrist,
-#              knee, leg joints) are never asked about another one (v5).
+#              knee, leg joints) are never asked about another one (v5). Joint questions need
+#              a joint named, so a calf or leg complaint gets the leg_pain questions (v6).
 # fact:        the complaint already answers it when code reads that fact (app/agent/facts.py).
 # answered_by: a regex on the complaint; a plain (not negated or hedged) match means already
 #              answered, so it is not offered. Never set on a safety question.
@@ -28,7 +29,7 @@
 #
 # Plain-English rule: a school student should understand every question.
 
-version: 5
+version: 6
 targets:
   GM: General Medicine
   ORTHO: Orthopaedics (bones and joints)
@@ -50,6 +51,10 @@ groups:
   joint_pain:
     targets: [ORTHO, GM]
     match: '\bknees?\b|\bhips?\b|\belbows?\b|ankle|\bjoints?\b|\btoes?\b|\blegs? (?:hurts?|pain)|\bleg\b|calf|\bfoot\b|\bfeet\b'
+    areas: [leg]
+  leg_pain:
+    targets: [ORTHO, GM, CARDIO, NEURO_NEUROMUSCULAR]
+    match: '\blegs?\b|calf|calves|thigh|\bshins?\b'
     areas: [leg]
   shoulder_pain:
     targets: [ORTHO, NEURO_NEUROMUSCULAR]
@@ -539,6 +544,7 @@ questions:
     version: 1
   - id: on_04
     text: Do you have numbness, tingling or weakness in your arm or hand?
+    body_part: '\barms?\b|\bhands?\b|\bneck\b'
     phase: 3
     groups:
     - neck_pain
@@ -573,6 +579,7 @@ questions:
   # ---- joint_pain ----
   - id: oj_01
     text: Which joint hurts the most?
+    body_part: '\bknees?\b|\bhips?\b|\belbows?\b|ankles?|\bjoints?\b|\btoes?\b|\bfoot\b|\bfeet\b|shoulder|wrist|fingers?|knuckles?'
     phase: 1
     groups:
     - joint_pain
@@ -601,6 +608,7 @@ questions:
     version: 1
   - id: oj_02
     text: How long have you had this joint pain?
+    body_part: '\bknees?\b|\bhips?\b|\belbows?\b|ankles?|\bjoints?\b|\btoes?\b|\bfoot\b|\bfeet\b|shoulder|wrist|fingers?|knuckles?'
     phase: 1
     groups:
     - joint_pain
@@ -632,6 +640,7 @@ questions:
     phase: 2
     groups:
     - joint_pain
+    - leg_pain
     options:
     - 'Yes'
     - 'No'
@@ -644,6 +653,7 @@ questions:
     version: 1
   - id: oj_04
     text: Is the joint swollen?
+    body_part: '\bknees?\b|\bhips?\b|\belbows?\b|ankles?|\bjoints?\b|\btoes?\b|\bfoot\b|\bfeet\b|shoulder|wrist|fingers?|knuckles?'
     phase: 2
     groups:
     - joint_pain
@@ -695,6 +705,7 @@ questions:
     version: 1
   - id: oj_06
     text: In the morning, are your joints stiff for more than half an hour?
+    body_part: '\bknees?\b|\bhips?\b|\belbows?\b|ankles?|\bjoints?\b|\btoes?\b|\bfoot\b|\bfeet\b|shoulder|wrist|fingers?|knuckles?'
     phase: 3
     groups:
     - joint_pain
@@ -758,6 +769,7 @@ questions:
     phase: safety
     groups:
     - joint_pain
+    - leg_pain
     options:
     - 'Yes'
     - 'No'
@@ -773,6 +785,113 @@ questions:
     - calf
     - knee
     - ankle
+    status: draft
+    version: 1
+  # ---- leg_pain (v6) ----
+  - id: ol_01
+    text: Which part of the leg is the problem?
+    body_part: '\blegs?\b|calf|calves|thigh|\bshins?\b'
+    phase: 1
+    groups:
+    - leg_pain
+    options:
+    - Thigh
+    - Calf or shin
+    - Whole leg
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - GM
+    - NEURO_NEUROMUSCULAR
+    answered_by: thigh|calf|calves|\bshins?\b|whole leg
+    status: draft
+    version: 1
+  - id: ol_02
+    text: How long have you had this leg problem?
+    body_part: '\blegs?\b|calf|calves|thigh|\bshins?\b'
+    phase: 1
+    groups:
+    - leg_pain
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    fact: duration
+    status: draft
+    version: 1
+  - id: ol_03
+    text: Is it one leg or both legs?
+    body_part: '\blegs?\b|calf|calves|thigh|\bshins?\b'
+    phase: 2
+    groups:
+    - leg_pain
+    options:
+    - One leg
+    - Both legs
+    - Not sure
+    separates:
+    - GM
+    - CARDIO
+    - ORTHO
+    fact: side
+    answered_by: both legs|\bone leg
+    status: draft
+    version: 1
+  - id: ol_04
+    text: Does the leg pain come on when you walk and go away when you stop?
+    body_part: '\blegs?\b|calf|calves|thigh|\bshins?\b'
+    phase: 3
+    groups:
+    - leg_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    - ORTHO
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - swell
+    - swollen
+    - cramp
+    status: draft
+    version: 1
+  - id: ol_05
+    text: Does the pain spread down the leg from your back or buttock?
+    body_part: '\blegs?\b|calf|calves|thigh|\bshins?\b'
+    phase: 3
+    groups:
+    - leg_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - ORTHO
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - swell
+    - swollen
+    - cramp
     status: draft
     version: 1
   - id: or_09

@@ -47,7 +47,7 @@ from app.questions.bank import load_bank
 pytestmark = [pytest.mark.integration]
 
 LLM = ScriptedLLM()
-NEXT_STEP_TEXT = load_prompt("next_step", 4).text
+NEXT_STEP_TEXT = load_prompt("next_step", 5).text
 SESSIONS: list[str] = []
 PATIENTS: list[UUID] = []
 
@@ -194,7 +194,7 @@ def test_normal_patient_is_routed_summarised_and_booked(kiosk: str, migrated_tes
     assert facts["status"] == "booked" and facts["suggested_target"] == "ORTHO"
     assert facts["llm_calls"] == 2 and float(facts["cost_inr"]) > 0
     assert facts["questions_asked"] == 2 and facts["turns"] == 3
-    assert facts["rules_version"] == "4" and facts["prompt_version"] == "next_step.v4"
+    assert facts["rules_version"] == "4" and facts["prompt_version"] == "next_step.v5"
     assert set(facts["doctor_card"]) == DOCTOR_CARD_FIELDS
     assert facts["doctor_card"]["chief_complaint"] == "Shoulder hurts"
     assert facts["doctor_card"]["duration"] == "since 3 days"  # the patient's own phrase
@@ -218,6 +218,24 @@ def test_a_chief_complaint_with_words_the_patient_did_not_use_is_replaced(
     card = _facts(migrated_test_db, t.session_id)["doctor_card"]
     assert card["chief_complaint"] == complaint  # "right" and "pain" were not the patient's
     assert [c["kind"] for c in LLM.calls] == ["next_step", "next_step"]
+
+
+def test_a_chief_complaint_that_mentions_time_is_replaced(
+    kiosk: str, migrated_test_db: str
+) -> None:
+    """The R-35 case: "for two days" is the patient's "since two days" reworded. The chief
+    complaint never carries a duration; code fills the duration field from the patient's words."""
+    answers = {"oj_04": "Yes"}
+    LLM.responder = golden_responder("ORTHO", "GM", answers, "Knee hurts on stairs for two days")
+    complaint = "My knee hurts on stairs since two days."
+    t = _drive(
+        kiosk, phone=_patient(migrated_test_db), body_area="leg", complaint=complaint,
+        answers=answers,
+    )  # fmt: skip
+    assert t.last["type"] == "booked"
+    card = _facts(migrated_test_db, t.session_id)["doctor_card"]
+    assert card["chief_complaint"] == complaint
+    assert card["duration"] == "since two days"
 
 
 def test_known_facts_never_shorten_the_danger_checklist(kiosk: str, migrated_test_db: str) -> None:

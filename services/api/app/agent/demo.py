@@ -50,7 +50,7 @@ from app.main import create_app
 from app.questions.bank import NEUTRAL_OPTIONS, load_bank
 
 Responder = Callable[[str, str, dict[str, Any]], "str | BaseException"]
-SUMMARY_TEXT = load_prompt("summary", 2).text
+SUMMARY_TEXT = load_prompt("summary", 3).text
 
 
 # ---- scripted provider ------------------------------------------------------------------------

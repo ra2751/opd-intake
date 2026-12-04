@@ -439,7 +439,7 @@ async def seed_visit(
                 "INSERT INTO app.ai_session_metrics (session_id, model, llm_calls, tokens_in, "
                 "tokens_out, cost_inr, latency_ms_max, questions_asked, cap_hit, fallback_used, "
                 "prompt_version, rules_version) VALUES (:s, :m, :c, :ti, :to, :cost, :lat, :q, "
-                ":cap, false, 'next_step.v4', :rv)"
+                ":cap, false, 'next_step.v5', :rv)"
             ),
             {"s": sid, "m": PRIMARY_MODEL, "c": calls, "ti": calls * rng.randint(900, 1300),
              "to": calls * rng.randint(90, 160), "cost": round(calls * rng.uniform(0.18, 0.32), 4),

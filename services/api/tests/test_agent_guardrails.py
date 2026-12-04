@@ -12,6 +12,7 @@ from app.agent.guardrails import (
     GuardrailError,
     NextStepContext,
     diagnosis_like,
+    mentions_time,
     validate_chief_complaint,
     validate_next_step,
     words_not_from_patient,
@@ -223,3 +224,32 @@ def test_the_summary_call_must_use_the_patients_words_when_sources_are_given() -
 def test_diagnosis_detector_ignores_ordinary_words() -> None:
     assert diagnosis_like("You told us the pain started on Monday and is worse at night.") is None
     assert diagnosis_like('{"NEURO_STROKE": 0.1}') is None
+
+
+# ---- no duration or time in the chief complaint (T12) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Left calf swollen and painful for two days.",
+        "Fever since yesterday",
+        "Headache for 3 weeks",
+        "Back pain for the last month",
+        "Chest pain this morning",
+        "Dizzy 2 hours ago",
+        "Knee pain worse at night",
+        "Cough for a few days",
+        "Fits started at 10 am",
+    ],
+)
+def test_a_time_word_is_found(text: str) -> None:
+    assert mentions_time(text) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Left calf swollen and painful", "Knee hurts on stairs", "Shaking in both hands", ""],
+)
+def test_no_time_word(text: str) -> None:
+    assert mentions_time(text) is None

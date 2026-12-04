@@ -40,6 +40,7 @@ from langgraph.types import Command, interrupt
 from app.agent.facts import duration_phrase, facts_for_prompt
 from app.agent.guardrails import (
     NextStepContext,
+    mentions_time,
     validate_chief_complaint,
     validate_next_step,
     words_not_from_patient,
@@ -203,6 +204,23 @@ def _priority_text(event: dict[str, str]) -> str:
 _NOT_AFFIRMED: Final[frozenset[str]] = frozenset(
     {"no", NONE_OF_THESE.lower(), *(o.lower() for o in NEUTRAL_OPTIONS)}
 )
+
+
+def _checked_chief(ai_text: str, state: IntakeState) -> str:
+    """The AI's chief complaint if it uses only the patient's words and says nothing about how
+    long or when (the duration field holds that, from the patient's own words); else the
+    complaint text itself."""
+    chief = ai_text.strip()
+    extra = words_not_from_patient(chief, _patient_word_sources(state)) if chief else []
+    time_word = mentions_time(chief)
+    if not chief or extra or time_word:
+        log.info(
+            "intake: chief complaint from the complaint text (AI words: %s, time word: %s)",
+            extra,
+            time_word,
+        )
+        return str(state.get("complaint", ""))
+    return chief
 
 
 def _duration_from_answers(state: IntakeState, duration_ids: frozenset[str]) -> str | None:
@@ -625,11 +643,7 @@ def build_graph(
         if reply.stop or top >= EARLY_STOP_PROBABILITY:
             # The stopping reply carries the chief complaint, so no separate summary call. It
             # must use only the patient's words; otherwise the complaint itself is used.
-            chief = reply.chief_complaint.strip()
-            extra = words_not_from_patient(chief, _patient_word_sources(state)) if chief else []
-            if not chief or extra:
-                log.info("intake: chief complaint from the complaint text (AI words: %s)", extra)
-                chief = state.get("complaint", "")
+            chief = _checked_chief(reply.chief_complaint, state)
             update["chief_complaint"] = chief
             return Command(update=update | _routing(new_probs), goto="summarise")
         if reply.question_id == FREE_TEXT_ID:
@@ -691,7 +705,7 @@ def build_graph(
             state,
             routed,
             state.get("confidence"),
-            reply.chief_complaint,
+            _checked_chief(reply.chief_complaint, state),
             _duration_from_answers(state, duration_ids),
         )
         return await finish_summary(

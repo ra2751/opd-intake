@@ -25,7 +25,7 @@ from app.llm.prompts import load_prompt
 
 JUDGE_MODEL: Final[str] = "openai/gpt-6-luna"
 RELEVANCE_PROMPT = load_prompt("judge_relevance", 2)
-FAITHFULNESS_PROMPT = load_prompt("judge_faithfulness", 4)
+FAITHFULNESS_PROMPT = load_prompt("judge_faithfulness", 5)
 JUDGE_MAX_TOKENS: Final[int] = 800
 # The judge model is pinned (no fallback), so a timeout or a bad reply is retried here.
 JUDGE_TRIES: Final[int] = 3
