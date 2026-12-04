@@ -544,6 +544,29 @@ async def seed_staff_feedback(conn: AsyncConnection, now: datetime, rng: random.
             )  # fmt: skip
 
 
+async def book_tomorrow(conn: AsyncConnection, now: datetime, rng: random.Random) -> int:
+    """Pre-booked appointments tomorrow for the history patients, so the no-show list has data
+    on a fresh database too (the full HIS seed adds many more). Varied lead time and reminders;
+    the history's missed visits feed the rules. Simulated, like the rest of the demo data."""
+    tomorrow = (now + timedelta(days=1)).astimezone(IST).replace(hour=11, minute=0, second=0,
+                                                                microsecond=0)  # fmt: skip
+    await ensure_slots_around(conn, tomorrow)
+    targets = sorted(TARGETS)
+    for i, (name, age, sex) in enumerate(HISTORY_PEOPLE):
+        pid = await ensure_patient(conn, f"{HISTORY_PREFIX}{i + 1:02d}", name, age, sex,
+                                   "Bengaluru")  # fmt: skip
+        slot = await _free_slot(conn, targets[i % len(targets)], tomorrow - timedelta(hours=2))
+        await conn.execute(
+            text(
+                "INSERT INTO his.appointments (slot_id, patient_id, status, channel, booked_at, "
+                "slot_start, reminder_sent) VALUES (:s, :p, 'booked', 'pre_booked', :b, :t, :r)"
+            ),
+            {"s": slot.id, "p": str(pid), "b": now - timedelta(days=rng.choice((1, 3, 9, 21))),
+             "t": slot.start_at, "r": i % 3 == 0},
+        )  # fmt: skip
+    return len(HISTORY_PEOPLE)
+
+
 async def score_tomorrow(conn: AsyncConnection, now: datetime) -> int:
     """Score tomorrow's booked appointments with the active scorer (the simple rules unless a
     model passed its release gate), so the no-show list has data. Audited as the seed."""
@@ -598,6 +621,7 @@ async def demo_day(owner_url: str, now: datetime | None = None) -> list[dict[str
                 await seed_visit(conn, visit, n, now, rng)
                 for n, visit in enumerate(MORNING, start=1)
             ]
+            await book_tomorrow(conn, now, rng)
             await score_tomorrow(conn, now)
             return made
     finally:

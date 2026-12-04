@@ -18,6 +18,8 @@ from app.config import PRIMARY_MODEL
 from app.db.session import make_engine
 from app.demo_day import (
     HISTORY_DAYS,
+    HISTORY_PEOPLE,
+    HISTORY_PREFIX,
     MORNING,
     NotLocal,
     _refuse_unless_local,
@@ -60,11 +62,15 @@ async def _seed_and_read(url: str, now: datetime) -> dict[str, Any]:
             scored = (
                 await conn.execute(
                     text(
-                        "SELECT count(*) FROM his.appointments WHERE status = 'booked' "
-                        "AND noshow_scored_at IS NOT NULL "
-                        "AND (slot_start AT TIME ZONE 'Asia/Kolkata')::date = :d"
+                        # Only the demo-day's own bookings, so a fresh database (CI) is
+                        # tested the same as one with the full HIS seed.
+                        "SELECT count(*) FROM his.appointments a "
+                        "JOIN his.patients p ON p.id = a.patient_id "
+                        "WHERE a.status = 'booked' AND a.noshow_scored_at IS NOT NULL "
+                        "AND p.phone LIKE :prefix "
+                        "AND (a.slot_start AT TIME ZONE 'Asia/Kolkata')::date = :d"
                     ),
-                    {"d": day + timedelta(days=1)},
+                    {"d": day + timedelta(days=1), "prefix": f"{HISTORY_PREFIX}%"},
                 )
             ).scalar_one()
             audit = (
@@ -114,7 +120,7 @@ def test_demo_day_seeds_a_realistic_morning(migrated_test_db: str) -> None:
     assert days == {now.date() - timedelta(days=d) for d in range(HISTORY_DAYS + 1)}
     assert all(s["simulated"] for s in everything)
     assert got["feedback"] >= HISTORY_DAYS * 2
-    assert got["scored"] > 0  # tomorrow's no-show list has data
+    assert got["scored"] == len(HISTORY_PEOPLE)  # tomorrow's no-show list has data
 
 
 def test_demo_day_turns_the_ai_back_on_and_audits_it(migrated_test_db: str) -> None:
