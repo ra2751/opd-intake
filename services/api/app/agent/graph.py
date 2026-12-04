@@ -14,8 +14,9 @@ Flow after consent:
                                |  done -> summarise      | done -> fixed_summary
                                |  AI failed -> fixed_next
     await_answer -> screen (every answer is screened BEFORE any next LLM call)
-    summarise (1 LLM call: the chief complaint only; the patient summary is built in code from
-    the exact questions and answers; on failure fixed_summary) -> await_confirm -> book
+    summarise (no LLM call: the patient summary is built in code from the exact questions and
+    answers; the doctor card's chief complaint is the complaint text, word for word)
+    -> await_confirm -> book
 
 Interrupts pause the graph for the kiosk: await_complaint, await_answer, await_confirm. Nodes
 that pause do their side effects only after interrupt() returns, because LangGraph re-runs the
@@ -40,10 +41,7 @@ from langgraph.types import Command, interrupt
 from app.agent.facts import duration_phrase, facts_for_prompt
 from app.agent.guardrails import (
     NextStepContext,
-    mentions_time,
-    validate_chief_complaint,
     validate_next_step,
-    words_not_from_patient,
 )
 from app.agent.questionnaire import (
     TOKEN_PREFIX,
@@ -67,9 +65,7 @@ from app.agent.schemas import (
     NEXT_STEP_JSON_SCHEMA,
     NONE_OF_THESE,
     NOT_SURE_SIGN,
-    SUMMARY_JSON_SCHEMA,
     AnswerItem,
-    ChiefComplaintReply,
     DoctorCard,
     NextStepReply,
     QuestionKind,
@@ -88,7 +84,6 @@ from app.safety.rules import UNSURE_SIGN_ID, RedFlagRules
 log = logging.getLogger(__name__)
 
 NEXT_STEP_MAX_TOKENS = 512
-SUMMARY_MAX_TOKENS = 400
 BOOKING_DAYS_AHEAD = 7
 
 
@@ -114,7 +109,6 @@ class IntakeState(TypedDict, total=False):
     tokens: int
     red_flag: list[dict[str, str]] | None
     priority: list[str] | None  # urgent signs (staff priority tag; no emergency screen)
-    chief_complaint: str | None  # from the AI's stopping reply, checked against the patient's words
     routed_target: str | None
     confidence: float | None
     needs_review: bool
@@ -136,7 +130,6 @@ class AgentDeps:
     gateway: Gateway | None
     his: Callable[[], HisClient]
     next_step_prompt: Prompt
-    summary_prompt: Prompt
     today: Callable[[], date] = ist_today
     now: Callable[[], datetime] = field(default=lambda: datetime.now(IST))
 
@@ -155,11 +148,6 @@ def _asked(state: IntakeState, safety_ids: frozenset[str] = frozenset()) -> list
 def _question_turns(state: IntakeState) -> list[dict[str, Any]]:
     skip = {"complaint", FOLLOW_UP_ID}
     return [t for t in state.get("turns", []) if t["question_id"] not in skip]
-
-
-def _patient_text(state: IntakeState) -> str:
-    parts = [state.get("complaint", "")] + [t["answer"] for t in _question_turns(state)]
-    return " ".join(parts)
 
 
 def _llm_payload(state: IntakeState) -> dict[str, Any]:
@@ -206,23 +194,6 @@ _NOT_AFFIRMED: Final[frozenset[str]] = frozenset(
 )
 
 
-def _checked_chief(ai_text: str, state: IntakeState) -> str:
-    """The AI's chief complaint if it uses only the patient's words and says nothing about how
-    long or when (the duration field holds that, from the patient's own words); else the
-    complaint text itself."""
-    chief = ai_text.strip()
-    extra = words_not_from_patient(chief, _patient_word_sources(state)) if chief else []
-    time_word = mentions_time(chief)
-    if not chief or extra or time_word:
-        log.info(
-            "intake: chief complaint from the complaint text (AI words: %s, time word: %s)",
-            extra,
-            time_word,
-        )
-        return str(state.get("complaint", ""))
-    return chief
-
-
 def _duration_from_answers(state: IntakeState, duration_ids: frozenset[str]) -> str | None:
     """The answer to a "how long" question (bank `fact: duration`); else, if the complaint
     already gave it plainly (so the question was not asked), the patient's own phrase."""
@@ -266,10 +237,12 @@ def _patient_word_sources(state: IntakeState) -> list[str]:
 
 
 def _card(
-    state: IntakeState, routed: str, confidence: float | None, chief: str, duration: str | None
+    state: IntakeState, routed: str, confidence: float | None, duration: str | None
 ) -> DoctorCard:
+    """The doctor card. The chief complaint is always the patient's own complaint text, word
+    for word (T12): the AI never rewrites it. The duration comes from the patient's words too."""
     return DoctorCard(
-        chief_complaint=chief,
+        chief_complaint=str(state.get("complaint", "")),
         duration=duration,
         answers=[
             AnswerItem(question=t["question"], answer=t["answer"]) for t in _question_turns(state)
@@ -534,7 +507,7 @@ def build_graph(
         """After the checklist came back clear: book the follow-up target (no LLM)."""
         target = str(state["follow_up_target"])
         duration = _duration_from_answers(state, duration_ids)
-        card = _card(state, target, None, state.get("complaint", ""), duration)
+        card = _card(state, target, None, duration)
         summary = _patient_summary(state)
         needs_review, reason = _priority_review(state, False, None)
         await store.save_summary(
@@ -602,9 +575,7 @@ def build_graph(
                 {"id": q.id, "text": q.text, "options": q.options} for q in offered
             ],
         }
-        ctx = NextStepContext(
-            frozenset(index), frozenset(asked), free_available, _patient_text(state)
-        )
+        ctx = NextStepContext(frozenset(index), frozenset(asked), free_available)
         budget = SessionBudget(
             UUID(state["session_id"]),
             calls=state.get("llm_calls", 0),
@@ -641,10 +612,6 @@ def build_graph(
         }
         _, top = _top(new_probs)
         if reply.stop or top >= EARLY_STOP_PROBABILITY:
-            # The stopping reply carries the chief complaint, so no separate summary call. It
-            # must use only the patient's words; otherwise the complaint itself is used.
-            chief = _checked_chief(reply.chief_complaint, state)
-            update["chief_complaint"] = chief
             return Command(update=update | _routing(new_probs), goto="summarise")
         if reply.question_id == FREE_TEXT_ID:
             return ask(None, "free_text", state, update)
@@ -661,59 +628,14 @@ def build_graph(
             return ask(remaining[0], "fixed", state)
         return Command(goto="fixed_summary")
 
-    async def summarise(state: IntakeState) -> Command[Literal["await_confirm", "fixed_summary"]]:
-        chief = state.get("chief_complaint")
-        if chief:  # already written with the AI's stopping reply
-            card = _card(
-                state, str(state["routed_target"]), state.get("confidence"), chief,
-                _duration_from_answers(state, duration_ids),
-            )  # fmt: skip
-            return await finish_summary(state, _patient_summary(state), card, {})
-        if deps.gateway is None or await store.kill_switch_on():
-            return Command(goto="fixed_summary")
-        try:
-            pii = await known_pii(state)
-        except (HisError, LookupError):
-            return Command(goto="fixed_summary")
-        patient_text = _patient_text(state)
-        sources = _patient_word_sources(state)
-        budget = SessionBudget(
-            UUID(state["session_id"]),
-            calls=state.get("llm_calls", 0),
-            tokens=state.get("tokens", 0),
-        )
-        try:
-            result = await deps.gateway.complete(
-                budget,
-                deps.summary_prompt,
-                json.dumps(_llm_payload(state), ensure_ascii=False),
-                pii=pii,
-                max_tokens=SUMMARY_MAX_TOKENS,
-                response_format=response_format("summary", SUMMARY_JSON_SCHEMA),
-                validate=lambda raw: validate_chief_complaint(raw, patient_text, sources),
-                temperature=LLM_TEMPERATURE,
-            )
-        except Exception as exc:  # budget, AI failure or guardrail: use the template summary
-            log.warning("intake: summary falls back to the template: %s", type(exc).__name__)
-            return Command(
-                update={"llm_calls": budget.calls, "tokens": budget.tokens}, goto="fixed_summary"
-            )
-        reply = result.parsed
-        assert isinstance(reply, ChiefComplaintReply)
-        routed = str(state["routed_target"])
+    async def summarise(state: IntakeState) -> Command[Literal["await_confirm"]]:
+        """No AI call: the summary and the doctor card are built in code from the patient's
+        own words (the chief complaint is the complaint text)."""
         card = _card(
-            state,
-            routed,
-            state.get("confidence"),
-            _checked_chief(reply.chief_complaint, state),
+            state, str(state["routed_target"]), state.get("confidence"),
             _duration_from_answers(state, duration_ids),
-        )
-        return await finish_summary(
-            state,
-            _patient_summary(state),
-            card,
-            {"llm_calls": budget.calls, "tokens": budget.tokens},
-        )
+        )  # fmt: skip
+        return await finish_summary(state, _patient_summary(state), card, {})
 
     async def fixed_summary(state: IntakeState) -> Command[Literal["await_confirm"]]:
         update: dict[str, Any] = {}
@@ -730,7 +652,6 @@ def build_graph(
             merged,
             str(merged["routed_target"]),
             merged.get("confidence"),
-            state.get("complaint", ""),
             _duration_from_answers(state, duration_ids),
         )
         return await finish_summary(merged, _patient_summary(state), card, update)

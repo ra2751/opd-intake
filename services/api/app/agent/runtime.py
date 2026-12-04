@@ -74,8 +74,7 @@ async def intake_runtime(
             rules=load_rules(),
             gateway=gateway_factory(engine),
             his=lambda: HisClient(his_base_url),
-            next_step_prompt=load_prompt("next_step", 5),
-            summary_prompt=load_prompt("summary", 3),
+            next_step_prompt=load_prompt("next_step", 6),
         )
         yield IntakeService(deps, build_graph(deps, AsyncPostgresSaver(pool)))
     finally:

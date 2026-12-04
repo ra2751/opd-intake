@@ -65,9 +65,6 @@ def stand_in(model: str, kind: str, payload: dict[str, Any]) -> str:
     complaint = str(payload.get("complaint") or "").lower()
     target = next((t for pattern, t in _WORDS if re.search(pattern, complaint)), "GM")
     second = "GM" if target != "GM" else "CARDIO"
-    chief = " ".join(complaint.split()[:8]).rstrip(".,") or "complaint"
-    if kind == "summary":
-        return json.dumps({"chief_complaint": chief})
     answered = [a for a in payload["answers"] if a["question_id"] != DANGER_SCREEN_ID]
     offered = [c["id"] for c in payload["candidate_questions"]]
     if len(answered) >= 2 or not offered:
@@ -76,7 +73,6 @@ def stand_in(model: str, kind: str, payload: dict[str, Any]) -> str:
                 "question_id": "",
                 "target_probs": probs_json({target: 0.84, second: 0.1}),
                 "stop": True,
-                "chief_complaint": chief,
             }
         )
     return json.dumps(
@@ -84,7 +80,6 @@ def stand_in(model: str, kind: str, payload: dict[str, Any]) -> str:
             "question_id": offered[0],
             "target_probs": probs_json({target: 0.5, second: 0.3}),
             "stop": False,
-            "chief_complaint": "",
         }
     )
 

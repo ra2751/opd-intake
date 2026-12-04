@@ -26,7 +26,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.agent.demo import (
-    SUMMARY_TEXT,
     ScriptedLLM,
     add_past_visit,
     ensure_patient,
@@ -143,10 +142,7 @@ class Recorder(logging.Handler):
 
     def wrap(self, inner: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
         async def call(**kwargs: Any) -> Any:
-            system = kwargs["messages"][0]["content"]
-            attempt = Attempt(
-                kwargs["model"], "summary" if system == SUMMARY_TEXT else "next_step", 0, False
-            )
+            attempt = Attempt(kwargs["model"], "next_step", 0, False)
             self.attempts.append(attempt)
             self.contents.append(None)
             started = time.perf_counter()
@@ -228,7 +224,6 @@ def scripted_responder(case: Case) -> Any:
         case.expected_target,
         second,
         case.answers,
-        " ".join(case.complaint.split()[:12]),
         confident_after=None if case.group == "ambiguous" else 1,
     )
 

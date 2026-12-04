@@ -138,7 +138,7 @@ Nodes:
 2. `await_answer` (LangGraph interrupt; the API resumes with the answer).
 3. `red_flag_check` (code) → if hit: status=emergency, write `red_flag_events`, stop.
 4. `stop_check` (code): top prob ≥ 0.70 and required fields filled, OR caps hit → summarise; else loop to `next_step`.
-5. `summarise`: the patient-facing summary is built **in code** from the exact questions and answers (as asked; a "No" is never generalised; nothing the patient did not say). The LLM writes only the doctor card's `chief_complaint`, inside its stopping `next_step` reply (no extra call), and code checks it uses only the patient's own words (complaint, free-text answers, questions answered Yes); if not, or if it mentions any duration or time word (`mentions_time`, T12), the complaint itself is used. Duration comes only from the patient's answer or their own phrase in the complaint (prompts next_step.v5 / summary.v3 tell the AI to leave time out).
+5. `summarise` (no LLM call): the patient-facing summary is built **in code** from the exact questions and answers (as asked; a "No" is never generalised; nothing the patient did not say). The doctor card's `chief_complaint` is **always the patient's own complaint text, word for word** (T12: the AI writes no card text; `next_step.v6` has no chief_complaint field, and a reply that adds one is rejected). Duration comes only from the patient's answer to a "how long" question or their own phrase in the complaint (`duration_phrase`: "since two days", "last year", "2 weeks ago", "since childhood").
 6. Booking happens on `/confirm` via `his_adapter` (not inside the LLM loop).
 
 ### Red-flag scope (rule 2 applies here)

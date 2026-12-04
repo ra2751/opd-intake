@@ -104,16 +104,8 @@ class NextStepReply(_Strict):
     question_id: str = Field(max_length=20)
     target_probs: TargetProbs
     stop: bool
-    # Written only when stopping (else ""): the doctor card's chief complaint, in the patient's
-    # own words. Saves a separate summary call on the last screen.
-    chief_complaint: str = Field(default="", max_length=120)
-
-
-class ChiefComplaintReply(_Strict):
-    """The only text the LLM writes for the summary step: the doctor card's chief complaint.
-    The patient summary and every other card field are built in code from the exact answers."""
-
-    chief_complaint: str = Field(min_length=1, max_length=120)
+    # The AI writes no text for the doctor card (T12): the chief complaint is the patient's own
+    # complaint text, and the summary is built in code.
 
 
 def _probs_schema() -> dict[str, object]:
@@ -131,16 +123,8 @@ NEXT_STEP_JSON_SCHEMA: Final[dict[str, object]] = {
         "question_id": {"type": "string"},
         "target_probs": _probs_schema(),
         "stop": {"type": "boolean"},
-        "chief_complaint": {"type": "string"},
     },
-    "required": ["question_id", "target_probs", "stop", "chief_complaint"],
-    "additionalProperties": False,
-}
-
-SUMMARY_JSON_SCHEMA: Final[dict[str, object]] = {
-    "type": "object",
-    "properties": {"chief_complaint": {"type": "string"}},
-    "required": ["chief_complaint"],
+    "required": ["question_id", "target_probs", "stop"],
     "additionalProperties": False,
 }
 

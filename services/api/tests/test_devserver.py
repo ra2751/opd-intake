@@ -31,7 +31,7 @@ def test_stops_after_two_answers_not_counting_the_checklist() -> None:
     assert one["stop"] is False
     two = json.loads(stand_in("m", "next_step", _payload("Chest feels tight", 2, ["c_01"])))
     assert two["stop"] is True
-    assert two["chief_complaint"] == "chest feels tight"
+    assert "chief_complaint" not in two  # T12: the AI writes no card text
 
 
 def test_stops_when_nothing_is_offered() -> None:

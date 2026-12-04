@@ -12,8 +12,6 @@ from app.agent.guardrails import (
     GuardrailError,
     NextStepContext,
     diagnosis_like,
-    mentions_time,
-    validate_chief_complaint,
     validate_next_step,
     words_not_from_patient,
 )
@@ -127,27 +125,21 @@ def test_stop_needs_no_question() -> None:
     assert reply.stop
 
 
-# ---- chief complaint in the stopping reply (T9: saves the summary call) --------------------------
+# ---- the AI writes no doctor-card text (T12: the chief complaint is the complaint text) ----------
 
 
-def test_a_stopping_reply_carries_the_chief_complaint() -> None:
+def test_a_reply_with_a_chief_complaint_field_is_rejected() -> None:
     raw = _next(question_id="", stop=True, chief_complaint="Knee hurts on stairs")
-    assert validate_next_step(raw, CTX).chief_complaint == "Knee hurts on stairs"
-    assert validate_next_step(_next(), CTX).chief_complaint == ""  # older replies still parse
+    with pytest.raises(GuardrailError, match="wrong format"):
+        validate_next_step(raw, CTX)
 
 
-def test_the_chief_complaint_may_repeat_only_the_patients_own_condition_words() -> None:
-    ctx = NextStepContext(CTX.bank_ids, CTX.asked, True, patient_text="my migraine is back")
-    ok = _next(question_id="", stop=True, chief_complaint="Migraine is back")
-    assert validate_next_step(ok, ctx).chief_complaint == "Migraine is back"
+def test_a_reply_with_clinical_judgement_is_rejected() -> None:
     with pytest.raises(GuardrailError, match="diagnosis-like"):
-        validate_next_step(_next(question_id="", stop=True, chief_complaint="Migraine"), CTX)
-    with pytest.raises(GuardrailError, match="diagnosis-like"):  # judgement words: never
-        validate_next_step(
-            _next(question_id="", stop=True, chief_complaint="Diagnosis: migraine"), ctx
-        )
+        validate_next_step(_next(question_id="", stop=True, note="likely arthritis"), CTX)
 
 
+# The eval's code check still compares the card's chief complaint with the patient's words.
 @pytest.mark.parametrize(
     ("chief", "extra"),
     [
@@ -167,89 +159,6 @@ def test_chief_complaint_words_must_come_from_the_patient(chief: str, extra: lis
     assert words_not_from_patient(chief, sources) == extra
 
 
-# ---- chief complaint (the only AI-written part of the summary step) -----------------------------
-
-
-def _chief(chief: str) -> str:
-    return json.dumps({"chief_complaint": chief})
-
-
-def test_a_plain_chief_complaint_passes() -> None:
-    reply = validate_chief_complaint(_chief("Knee hurts on the stairs"), "knee hurts")
-    assert reply.chief_complaint == "Knee hurts on the stairs"
-
-
-@pytest.mark.parametrize(
-    "chief",
-    [
-        "Knee pain, likely arthritis",
-        "Chest pain that sounds like angina",
-        "Diagnosis: a sprain",
-        "Urgent knee pain, needs painkillers as treatment",
-        "May need a prescription",
-    ],
-)
-def test_chief_complaints_with_clinical_judgement_are_rejected(chief: str) -> None:
-    with pytest.raises(GuardrailError, match="diagnosis-like"):
-        validate_chief_complaint(_chief(chief), "my knee hurts and my chest hurts")
-
-
-def test_a_condition_word_is_allowed_only_if_the_patient_used_it() -> None:
-    patient = "I have migraine again, the same as before"
-    assert validate_chief_complaint(_chief("Migraine is back"), patient)
-    with pytest.raises(GuardrailError):
-        validate_chief_complaint(_chief("Migraine"), "headache")
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        json.dumps({"chief_complaint": "Knee pain", "assessment": "OA"}),
-        json.dumps({"patient_summary": "You told us your knee hurts.", "chief_complaint": "Knee"}),
-        json.dumps({"chief_complaint": ""}),
-    ],
-)
-def test_the_reply_cannot_add_fields_or_be_empty(raw: str) -> None:
-    with pytest.raises(GuardrailError):
-        validate_chief_complaint(raw, "knee")
-
-
-def test_the_summary_call_must_use_the_patients_words_when_sources_are_given() -> None:
-    sources = ["My knee hurts when I climb stairs"]
-    assert validate_chief_complaint(_chief("Knee hurts on stairs"), "", sources)
-    with pytest.raises(GuardrailError, match="did not use"):
-        validate_chief_complaint(_chief("Right knee pain"), "", sources)
-
-
 def test_diagnosis_detector_ignores_ordinary_words() -> None:
     assert diagnosis_like("You told us the pain started on Monday and is worse at night.") is None
     assert diagnosis_like('{"NEURO_STROKE": 0.1}') is None
-
-
-# ---- no duration or time in the chief complaint (T12) ------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Left calf swollen and painful for two days.",
-        "Fever since yesterday",
-        "Headache for 3 weeks",
-        "Back pain for the last month",
-        "Chest pain this morning",
-        "Dizzy 2 hours ago",
-        "Knee pain worse at night",
-        "Cough for a few days",
-        "Fits started at 10 am",
-    ],
-)
-def test_a_time_word_is_found(text: str) -> None:
-    assert mentions_time(text) is not None
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["Left calf swollen and painful", "Knee hurts on stairs", "Shaking in both hands", ""],
-)
-def test_no_time_word(text: str) -> None:
-    assert mentions_time(text) is None

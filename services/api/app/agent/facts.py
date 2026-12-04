@@ -32,7 +32,14 @@ FACT_PATTERNS: Final[dict[str, re.Pattern[str]]] = {
         r"eight|nine|ten|few|several|many|\d+) (?:minutes?|hours?|days?|weeks?|months?|years?)"
         r"\b|\bsince (?:yesterday|this morning|morning|last night|last week|last month|"
         r"last year|childhood|\w+day)\b|\b(?:started|began) (?:yesterday|this morning|today|"
-        r"last night|last week)\b|\bfor (?:hours|days|weeks|months|years|a long time)\b",
+        r"last night|last week)\b|\bfor (?:hours|days|weeks|months|years|a long time)\b"
+        # T12: when the problem started, in the patient's words ("last year", "2 weeks ago")
+        r"|\b(?:since )?(?:the )?(?:last|past|previous) (?:night|week|month|year|winter|summer"
+        r"|few (?:days|weeks|months|years))\b"
+        r"|\b(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|few|several|many|\d+) "
+        r"(?:minutes?|hours?|days?|weeks?|months?|years?) ago\b"
+        r"|\bsince (?:my )?(?:childhood|birth|school|i was (?:a )?(?:child|kid|baby|young))\b"
+        r"|\bsince (?:many|several) (?:days|weeks|months|years)\b",
         _FLAGS,
     ),
     "body part": re.compile(
