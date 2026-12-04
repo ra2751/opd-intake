@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright output (screenshots and reports are evidence, not source)
+test-results
+playwright-report
+e2e-output

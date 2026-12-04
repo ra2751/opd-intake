@@ -41,7 +41,7 @@ jobs:
         run: uv run pytest -rs
 
   web:
-    name: Web (eslint, tsc)
+    name: Web (eslint, tsc, tests, accessibility)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -56,4 +56,16 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
+      # Every kiosk screen at 1080x1920 and 1366x768 with a mocked API: axe (WCAG 2.2 AA),
+      # touch targets >= 48 px, no sideways scrolling. The five API walkthroughs run locally
+      # (npm run e2e:walkthroughs) because they need the local API and database.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e:screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiosk-screens
+          path: apps/web/e2e-output/
+          retention-days: 14

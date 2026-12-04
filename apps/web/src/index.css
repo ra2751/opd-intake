@@ -1,37 +1,87 @@
-:root {
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  line-height: 1.5;
-  color-scheme: light;
-  color: #0f172a;
-  background: #ffffff;
+@import "tailwindcss";
+
+/*
+ * Design tokens. Calm, high-contrast healthcare look: flat colours (no gradients), one blue for
+ * actions, red only for danger. Contrast on white: ink 17:1, ink-muted 7.6:1, primary 6.5:1,
+ * danger 6.5:1 (all WCAG 2.2 AA for normal text; most AAA).
+ */
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", "Noto Sans Devanagari",
+    "Helvetica Neue", Arial, sans-serif;
+
+  --color-canvas: #f3f5f8;
+  --color-surface: #ffffff;
+  --color-ink: #101828;
+  --color-ink-muted: #475467;
+  --color-line: #c5ccd6;
+  --color-line-strong: #667085;
+  --color-primary: #0b5cad;
+  --color-primary-strong: #084a8c;
+  --color-primary-soft: #e8f1fb;
+  --color-danger: #b42318;
+  --color-danger-strong: #912018;
+  --color-danger-soft: #fef3f2;
+  --color-notice-soft: #fffaeb;
+  --color-notice-ink: #7a2e0e;
+  --color-success: #067647;
+  --color-success-soft: #ecfdf3;
+  --color-focus: #101828;
+
+  /* Type scale (rem; the root size grows on the portrait kiosk, see below). */
+  --text-body: 1.25rem;
+  --text-body--line-height: 1.6;
+  --text-lead: 1.5rem;
+  --text-lead--line-height: 1.5;
+  --text-title: 2rem;
+  --text-title--line-height: 1.25;
+  --text-display: 2.75rem;
+  --text-display--line-height: 1.15;
+  --text-token: 5rem;
+  --text-token--line-height: 1;
+
+  --radius-kiosk: 0.875rem;
+
+  --animate-spin-slow: spin 1.2s linear infinite;
+}
+
+/* 1366x768 laptop demo: 16px root. 1080x1920 portrait kiosk: 20px root, so every rem-based size
+   (text, spacing, the 4rem kiosk buttons = 80px) scales up together. */
+html {
+  font-size: 100%;
+}
+@media (min-height: 1400px) and (orientation: portrait) {
+  html {
+    font-size: 125%;
+  }
 }
 
 body {
   margin: 0;
-  min-width: 320px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
-.app-shell {
-  min-height: 100vh;
+/* Visible focus for keyboard users on every interactive element. */
+:focus-visible {
+  outline: 4px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.on-danger :focus-visible {
+  outline-color: #ffffff;
+}
+/* Each screen moves focus to its heading so screen readers announce it. The heading cannot be
+   tapped, so it gets no outline (the global rule above otherwise wins over Tailwind's). */
+h1[tabindex='-1']:focus {
+  outline: none;
 }
 
-.app-header {
-  border-bottom: 1px solid #e2e8f0;
-  padding: 16px 24px;
-}
-
-.app-header h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 600;
-}
-
-.app-header p {
-  margin: 4px 0 0;
-  color: #475569;
-}
-
-.app-main {
-  padding: 32px 24px;
-  font-size: 1.125rem;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

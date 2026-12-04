@@ -34,6 +34,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 | Layer | Choice |
 |---|---|
 | Frontend | React + Vite + TypeScript (strict), Tailwind CSS, shadcn/ui, TanStack Query, Recharts, react-i18next (English now, Hindi stretch) |
+| Frontend (T11, approved) | qrcode (booking QR), lucide-react (icons), Vitest + Testing Library (unit), Playwright + @axe-core/playwright (screens, accessibility, walkthroughs) |
 | Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic, httpx (HIS adapter client) |
 | Agent | LangGraph (single state machine, Postgres checkpointer in schema `agent`, via psycopg) |
 | LLM | LiteLLM; primary `anthropic/claude-haiku-5-5` (thinking off), fallback `openai/gpt-6-luna` (reasoning off), pinned in `app/config.py`. `gemini/gemini-3.8-flash` stays a config option only (`LLM_PRIMARY_MODEL` / `LLM_FALLBACK_MODEL`), not on the live path. Claude confirmed by a real call 2026-12-03; GPT-6 Luna needs its one real call once `OPENAI_API_KEY` is set |
@@ -196,8 +197,11 @@ make noshow-score
 make mark-no-shows
 # learning loop (T10b): export reviewed cases as candidates; approve needs a named person
 make learning-export
-# frontend
-cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck
+# frontend (T11): local API with a free scripted AI stand-in on :8000, then the kiosk on :5173
+cd services/api && uv run python -m app.devserver      # --real uses the paid providers
+cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck && npm test
+cd apps/web && npm run e2e:screens        # every screen, both sizes, axe + touch targets (CI)
+cd apps/web && npm run e2e:walkthroughs   # five paths against the local API (local only)
 ```
 
 ## 10. Environment variables (never commit; .env.example lists names only)
