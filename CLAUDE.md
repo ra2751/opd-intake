@@ -36,6 +36,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 | Frontend | React + Vite + TypeScript (strict), Tailwind CSS, shadcn/ui, TanStack Query, Recharts, react-i18next (English now, Hindi stretch) |
 | Frontend (T11, approved) | qrcode (booking QR), lucide-react (icons), Vitest + Testing Library (unit), Playwright + @axe-core/playwright (screens, accessibility, walkthroughs) |
 | Backend | Python 3.12, FastAPI (async), Pydantic v2, SQLAlchemy 2 async + asyncpg, Alembic, httpx (HIS adapter client) |
+| Backend (T12, approved) | PyJWT[crypto] (verify Supabase ES256 access tokens against the project's JWKS) |
 | Agent | LangGraph (single state machine, Postgres checkpointer in schema `agent`, via psycopg) |
 | LLM | LiteLLM; primary `anthropic/claude-haiku-5-5` (thinking off), fallback `openai/gpt-6-luna` (reasoning off), pinned in `app/config.py`. `gemini/gemini-3.8-flash` stays a config option only (`LLM_PRIMARY_MODEL` / `LLM_FALLBACK_MODEL`), not on the live path. Claude confirmed by a real call 2026-12-03; GPT-6 Luna needs its one real call once `OPENAI_API_KEY` is set |
 | Safety | Presidio with built-in pattern recognisers only (no spaCy model), YAML red-flag rules loaded with PyYAML `yaml.safe_load` (`types-PyYAML` for mypy) |
@@ -108,13 +109,19 @@ Intake (kiosk, anonymous session token after check-in):
 - `POST /api/intake/sessions/{id}/answer` → returns `{type: "question" | "emergency" | "summary", ...}`
 - `POST /api/intake/sessions/{id}/confirm` → books slot via HIS, returns token, slot, QR payload
 
+Staff sign-in (T12, `app/routers/auth.py`): the API signs in to Supabase Auth for the staff member (password grant) and returns the access token; the browser keeps it in memory only and sends it as `Authorization: Bearer`. Tokens are checked against Supabase's JWKS (`app/auth/tokens.py`, ES256, audience `authenticated`); the role is `app_metadata.role` (front_desk | doctor | manager | admin). Patients never sign in.
+- `GET /api/auth/config` (demo_mode, demo roles; no secrets), `POST /api/auth/login`, `POST /api/auth/demo-login` (only when `DEMO_MODE=true`; passwords from .env), `GET /api/auth/me`
+- Development headers `X-Actor-Id` / `X-Actor-Role` still work in tests (`create_app(dev_auth=True)`) and with `AUTH_DEV_HEADERS=true` locally; refused for Supabase
+
 Staff/doctor/manager (Supabase JWT + role):
-- `GET /api/staff/queue`, `POST /api/staff/sessions/{id}/decision` (accept | override + reason)
-- `GET /api/doctor/next`
+- `GET /api/staff/queue` (front_desk, manager, admin): today's non-test sessions with suggested clinic, confidence, flags (emergency and urgent, "Unsure on a danger sign"), open alerts, today's no-shows, the 8 targets. The console polls it every 5 s
+- `POST /api/staff/sessions/{id}/decision` (accept | override + target + reason): audited (`staff_accept` / `staff_override`, reason PII-redacted); an override moves the booking to the first free slot in the new clinic through the HIS adapter (`staff_rebook`) and feeds the learning queue
+- `POST /api/staff/appointments/{id}/undo-no-show` (reason): no_show -> arrived, sets `arrived_at`, audited with before/after
+- `GET /api/doctor/next?target=` (doctor): next booked patient today without feedback; doctor card only (complaint, duration, answers as asked, danger signs ticked, clinic, confirmed by)
+- `GET /api/intake/sessions/{id}/follow-up` (kiosk session token): clinic and last doctor for the follow-up confirm step ("Book a follow-up with <clinic> (<doctor>)?")
 - `GET /api/manager/kpis`, `GET /api/governance/metrics`
 - `GET /api/manager/noshow/high-risk?date=` (default tomorrow: high-risk appointments, top-3 reasons, reminder suggestion), `POST /api/manager/noshow/score?date=` (T10; manager, admin)
-- Learning loop (T10b, `docs/system_card.md`): `POST /api/doctor/sessions/{id}/feedback` (doctor: right clinic up/down + reason), `POST /api/staff/red-flag-events/{id}/false-alarm` (front_desk, doctor, manager), `GET /api/learning/queue`, `POST /api/learning/queue/{id}/review` (manager, doctor, admin: correct clinic + note, pending -> reviewed), `GET /api/manager/learning` (manager, admin: override rate by week, top override reasons, queue size by reason). All writes audited. The AI never changes itself: reviewed cases become golden cases only after a named approval (`python -m app.learning.export`, then `... approve`), and every change passes the eval gate before release
-- Until T12, staff endpoints refuse access (401) unless development headers are on (`create_app(dev_auth=True)` in tests, `AUTH_DEV_HEADERS=true` locally, refused for Supabase): `X-Actor-Id` and `X-Actor-Role` (`app/auth/roles.py`)
+- Learning loop (T10b, `docs/system_card.md`): `POST /api/doctor/sessions/{id}/feedback` (doctor, T12 shape: `thumbs_up`; on a thumbs-down a required `reason_code` = wrong_clinic | summary_wrong | questions_not_useful | should_be_urgent | other, `correct_target` required for wrong_clinic and stored as the doctor's label, optional `note` up to 300 characters, PII-redacted; should_be_urgent enters the queue as high priority), `POST /api/staff/red-flag-events/{id}/false-alarm` (front_desk, doctor, manager), `GET /api/learning/queue` (high priority first), `POST /api/learning/queue/{id}/review` (manager, doctor, admin: correct clinic + note, pending -> reviewed), `GET /api/manager/learning` (manager, admin: override rate by week, top override reasons, queue size by reason, doctor thumbs-down by reason). All writes audited. The AI never changes itself: reviewed cases become golden cases only after a named approval (`python -m app.learning.export`, then `... approve`), and every change passes the eval gate before release
 - `POST /api/admin/kill-switch`, `POST /api/admin/model` (admin only, audited)
 
 Simulated HIS (FHIR R4-style): `GET/POST /his/Patient`, `GET /his/Practitioner`,
@@ -199,9 +206,15 @@ make mark-no-shows
 make learning-export
 # frontend (T11): local API with a free scripted AI stand-in on :8000, then the kiosk on :5173
 cd services/api && uv run python -m app.devserver      # --real uses the paid providers
+#   --local-sign-in: staff demo sign-in with a local stand-in for Supabase Auth (before the demo
+#   accounts exist); --test-traffic: mark sessions as test traffic (default: ordinary, so they show
+#   in the staff queue)
+# staff demo accounts (T12): create or update the 4 Supabase Auth users from .env (no DB seeding)
+cd services/api && uv run python -m app.auth.demo_users
 cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck && npm test
-cd apps/web && npm run e2e:screens        # every screen, both sizes, axe + touch targets (CI)
-cd apps/web && npm run e2e:walkthroughs   # five paths against the local API (local only)
+cd apps/web && npm run e2e:screens        # every kiosk screen at both sizes and every staff screen
+                                          # per role at 1366x768: axe + touch targets (CI)
+cd apps/web && npm run e2e:walkthroughs   # kiosk and staff paths against the local API (local only)
 ```
 
 ## 10. Environment variables (never commit; .env.example lists names only)
@@ -211,7 +224,8 @@ cd apps/web && npm run e2e:walkthroughs   # five paths against the local API (lo
 `OPENAI_API_KEY`, `GEMINI_API_KEY` (optional; only if Gemini is configured), `LLM_PRIMARY_MODEL` / `LLM_FALLBACK_MODEL` (optional overrides), `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`,
 `HIS_BASE_URL`, `CLINICAL_MODULE_ENABLED=false`, `USD_INR_RATE`,
 `TEST_DATABASE_URL` (local Docker test database for integration tests; never Supabase),
-`RUNTIME_DATABASE_URL` (the API's app_runtime login role on the local database; written by `make runtime-role`).
+`RUNTIME_DATABASE_URL` (the API's app_runtime login role on the local database; written by `make runtime-role`),
+`SUPABASE_SECRET_KEY` (T12: only for `python -m app.auth.demo_users`), `DEMO_MODE` (T12: `true` shows the demo sign-in buttons; unset in production), `DEMO_PASSWORD_FRONT_DESK` / `_DOCTOR` / `_MANAGER` / `_ADMIN` (T12: demo account passwords, never in code).
 
 ## 11. How to work
 

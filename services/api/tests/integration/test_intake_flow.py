@@ -793,3 +793,92 @@ def test_not_sure_on_the_checklist_is_never_a_no_and_tags_staff(
     assert facts["red_flags"] == "UNSURE-DANGER-SIGN"
     assert facts["needs_review"] is True
     assert "priority: unsure on danger sign: the danger-sign checklist" in facts["review_reason"]
+
+
+# ---- T12: below the confidence bar is always General Medicine, never a specialist ----
+
+SPECIALISTS = [t for t in load_bank().targets if t != "GM"]
+
+
+@pytest.mark.parametrize("leader", SPECIALISTS)
+def test_an_early_stop_below_the_bar_shows_general_medicine_for_staff_review(
+    kiosk: str, migrated_test_db: str, leader: str
+) -> None:
+    """The AI says "stop" after one answer while its leading specialist clinic is just under
+    0.70: the patient is shown General Medicine with a staff review, never that specialist."""
+    second = "GM" if leader != "NEURO_HEADACHE" else "CARDIO"
+
+    def respond(model: str, kind: str, payload: dict[str, Any]) -> str:
+        if kind == "summary":
+            return json.dumps({"chief_complaint": "Pain"})
+        answered = [a for a in payload["answers"] if a["question_id"] != DANGER_SCREEN_ID]
+        if answered:
+            return json.dumps(
+                {
+                    "question_id": "",
+                    "target_probs": probs_json({leader: 0.69, second: 0.2}),
+                    "stop": True,
+                    "chief_complaint": "Pain",
+                }
+            )
+        offered = [c["id"] for c in payload["candidate_questions"]]
+        return json.dumps(
+            {"question_id": offered[0], "target_probs": probs_json({leader: 0.5}), "stop": False}
+        )
+
+    LLM.responder = respond
+    t = _drive(
+        kiosk,
+        phone=_patient(migrated_test_db),
+        body_area="general",
+        complaint="Pain that comes and goes.",
+        answers={},
+    )
+    summary = next(s for s in t.steps if s["type"] == "summary")
+    assert summary["routed_target"] == "GM" and summary["routed_target"] != leader
+    assert summary["routed_target_name"] == load_bank().targets["GM"]
+    assert summary["needs_review"] is True  # the kiosk then says "Our staff will confirm..."
+    facts = _facts(migrated_test_db, t.session_id)
+    assert facts["suggested_target"] == "GM" and facts["confidence"] is None
+    assert f"top {leader} 0.69" in facts["review_reason"]
+
+
+def test_follow_up_details_name_the_clinic_and_the_last_doctor(
+    kiosk: str, migrated_test_db: str
+) -> None:
+    """The kiosk's confirm step (T12): "Book a follow-up with <clinic> (<doctor>)?"."""
+    phone = _patient(migrated_test_db, [("CARDIO", 10, "completed"), ("GM", 20, "completed")])
+
+    async def go() -> tuple[int, dict[str, Any], int, int, int]:
+        async with httpx.AsyncClient(base_url=kiosk, timeout=60) as client:
+            r = await client.post(
+                "/api/intake/sessions", json={"kind": "existing", "phone": phone, "otp": "123456"}
+            )
+            body = r.json()
+            SESSIONS.append(body["session_id"])
+            url = f"/api/intake/sessions/{body['session_id']}/follow-up"
+            headers = {"X-Session-Token": body["session_token"]}
+            ok = await client.get(url, headers=headers)
+            no_token = await client.get(url)
+            wrong = await client.get(url, headers={"X-Session-Token": "not-the-token"})
+            await client.post(
+                f"/api/intake/sessions/{body['session_id']}/consent",
+                json={"accepted": True, "follow_up_answer": "no"},
+                headers=headers,
+            )
+            later = await client.get(url, headers=headers)
+            return (
+                ok.status_code,
+                ok.json(),
+                no_token.status_code,
+                wrong.status_code,
+                (later.status_code),
+            )
+
+    status, details, no_token, wrong, later = asyncio.run(go())
+    assert status == 200
+    assert details["target"] == "CARDIO"  # the latest fulfilled visit, not the older GM one
+    assert details["target_name"] == load_bank().targets["CARDIO"]
+    assert details["practitioner_name"]
+    assert no_token == 404 and wrong == 404  # the patient's own session only
+    assert later == 409  # only before consent, where the kiosk asks it

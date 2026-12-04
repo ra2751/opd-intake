@@ -35,9 +35,9 @@ MIGRATION = (
     Path(__file__).resolve().parents[2]
     / "migrations"
     / "versions"
-    / ("0009_test_sessions_and_not_sure_rule.py")
+    / ("0010_doctor_feedback_reasons.py")
 )
-_spec = importlib.util.spec_from_file_location("migration_0009", MIGRATION)
+_spec = importlib.util.spec_from_file_location("migration_0010", MIGRATION)
 assert _spec is not None and _spec.loader is not None
 migration = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(migration)
@@ -216,25 +216,27 @@ def test_doctor_thumbs_down_enters_the_queue_and_is_audited(
     client: TestClient, sessions: dict[str, str], migrated_test_db: str
 ) -> None:
     sid = sessions["clean"]
-    up = client.post(f"/api/doctor/sessions/{sid}/feedback", json={"right_clinic": True},
+    up = client.post(f"/api/doctor/sessions/{sid}/feedback", json={"thumbs_up": True},
                      headers=DOCTOR)  # fmt: skip
     assert up.status_code == 201 and _reasons(client, sid) is None
     down = client.post(
         f"/api/doctor/sessions/{sid}/feedback",
-        json={"right_clinic": False, "reason": "This is a chest problem"},
+        json={"thumbs_up": False, "reason_code": "wrong_clinic", "correct_target": "CARDIO",
+              "note": "This is a chest problem"},
         headers=DOCTOR,
-    )
+    )  # fmt: skip
     assert down.status_code == 201
     assert _reasons(client, sid) == ["doctor_thumbs_down"]
     audits = _audit(migrated_test_db, "doctor_feedback", sid)
-    assert [a["after"]["right_clinic"] for a in audits] == [True, False]
+    assert [a["after"]["verdict"] for a in audits] == ["up", "down"]
+    assert audits[-1]["after"]["correct_target"] == "CARDIO"
     assert audits[-1]["actor_id"] == "dr-1" and audits[-1]["role"] == "doctor"
 
 
 def test_doctor_feedback_rules(
     client: TestClient, sessions: dict[str, str], migrated_test_db: str
 ) -> None:
-    body = {"right_clinic": False}
+    body = {"thumbs_up": False, "reason_code": "other"}
     url = f"/api/doctor/sessions/{sessions['clean']}/feedback"
     assert client.post(url, json=body, headers=DESK).status_code == 403  # doctors only
     with TestClient(create_app(database_url=migrated_test_db)) as plain:
@@ -243,7 +245,7 @@ def test_doctor_feedback_rules(
     assert client.post(no_card, json=body, headers=DOCTOR).status_code == 409
     missing = f"/api/doctor/sessions/{uuid.uuid4()}/feedback"
     assert client.post(missing, json=body, headers=DOCTOR).status_code == 404
-    long = {"right_clinic": False, "reason": "x" * 301}
+    long = {"thumbs_up": False, "reason_code": "other", "note": "x" * 301}
     assert client.post(url, json=long, headers=DOCTOR).status_code == 422
 
 

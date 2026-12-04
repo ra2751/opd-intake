@@ -5,6 +5,7 @@ import type {
   ComplaintRequest,
   ConsentRequest,
   ConsentResponse,
+  FollowUpDetails,
   KioskStep,
 } from './types'
 
@@ -45,15 +46,19 @@ export interface Session {
   token: string
 }
 
-async function post<T>(path: string, body: unknown, session?: Session): Promise<T> {
+/** One JSON request. `headers` carries the kiosk session token (or, for staff, the sign-in
+ *  token); never cookies. Errors become ApiError with the API's plain message, if any. */
+export async function request<T>(
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<T> {
   let response: Response
   try {
     response = await fetch(path, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(session ? { 'X-Session-Token': session.token } : {}),
-      },
+      method,
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       cache: 'no-store',
@@ -77,6 +82,13 @@ async function post<T>(path: string, body: unknown, session?: Session): Promise<
   return (await response.json()) as T
 }
 
+const sessionHeader = (s?: Session): Record<string, string> =>
+  s ? { 'X-Session-Token': s.token } : {}
+
+function post<T>(path: string, body: unknown, session?: Session): Promise<T> {
+  return request<T>('POST', path, body, sessionHeader(session))
+}
+
 const base = (s: Session) => `/api/intake/sessions/${encodeURIComponent(s.id)}`
 
 export const api = {
@@ -87,6 +99,8 @@ export const api = {
     post<KioskStep>(`${base(s)}/complaint`, body, s),
   answer: (s: Session, body: AnswerRequest) => post<KioskStep>(`${base(s)}/answer`, body, s),
   confirm: (s: Session) => post<KioskStep>(`${base(s)}/confirm`, undefined, s),
+  followUpDetails: (s: Session) =>
+    request<FollowUpDetails>('GET', `${base(s)}/follow-up`, undefined, sessionHeader(s)),
 }
 
 /** "98765 43210" or "+91 98765-43210" -> "+919876543210"; null if not an Indian mobile. */

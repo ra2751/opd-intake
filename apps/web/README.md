@@ -1,7 +1,7 @@
 # apps/web
 
-React + Vite + TypeScript app. T11 built the patient kiosk; the staff console and doctor view
-come in T12.
+React + Vite + TypeScript app: the patient kiosk at `/` (T11, no sign-in) and the staff pages
+under `/staff` (T12: sign-in, front desk, doctor).
 
 ## Run it
 
@@ -9,6 +9,7 @@ come in T12.
 npm install
 # terminal 1: the real intake API + simulated HIS on :8000, with a free scripted AI stand-in
 cd ../../services/api && uv run python -m app.devserver
+#   add --local-sign-in to try the staff pages before the Supabase demo accounts exist
 # terminal 2: the kiosk on http://localhost:5173 (calls to /api go to :8000)
 npm run dev
 ```
@@ -26,8 +27,11 @@ npm test                 # Vitest: state machine, idle reset, privacy, checklist
 npm run build
 npm run e2e:screens      # every screen at 1080x1920 and 1366x768, mocked API: axe WCAG 2.2 AA,
                          # touch targets >= 48 px, no sideways scrolling (runs in CI)
-npm run e2e:walkthroughs # five paths against the local API: normal, emergency, follow-up,
-                         # consent declined, "Not sure" on a danger sign (local only)
+                         # plus every staff screen per role at 1366x768 (e2e/staff.spec.ts)
+npm run e2e:walkthroughs # against the local API (local only). Kiosk: normal, emergency,
+                         # follow-up (confirm + "Anything new?"), consent declined, "Not sure".
+                         # Staff: override -> learning queue, doctor thumbs-down -> learning
+                         # queue (high priority), undo no-show
 ```
 
 Screenshots and accessibility results go to `e2e-output/` (not committed). The devserver and
@@ -49,3 +53,18 @@ after `make test` (it seeds the demo patients when it starts).
   portrait kiosk, where the root font grows to 125%). No gradients, no emoji.
 - Strings are in `src/i18n/locales/en.ts` (typed keys). Hindi is listed but switched off until
   the translation is reviewed.
+
+## How the staff pages are built
+
+- `src/staff/router.ts`: a tiny path router (no dependency). Staff URLs never carry patient data.
+- `src/staff/guard.ts`: which role opens which page (front desk: front_desk, manager, admin;
+  doctor: doctor). Another role gets "This page is not for your role", and the API refuses it too.
+- `src/staff/auth.tsx`: the sign-in token is kept in memory only (no browser storage, no cookies);
+  it is dropped on sign-out, at expiry, and on any 401.
+- `src/staff/Login.tsx`: email and password, plus "Demo: sign in as…" buttons only when the API
+  says demo mode is on (`DEMO_MODE=true`, never in production). Passwords stay on the server.
+- `src/staff/Desk.tsx`: alerts (emergency red, urgent amber, "Mark false alarm"), today's queue
+  (polled every 5 s) with Accept / Change clinic, and missed appointments with "Undo no-show".
+  Every action asks for a reason with the hint "Please don't type patient names."
+- `src/staff/Doctor.tsx`: the next-patient card and "Right clinic?" with thumb icons and the
+  words Yes / No (no emoji). No asks for one reason; "Wrong clinic" also asks for the right one.

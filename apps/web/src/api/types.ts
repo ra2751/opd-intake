@@ -36,6 +36,14 @@ export interface FollowUpPrompt {
   target: string
 }
 
+/** The visit being followed up, for the kiosk's confirm step (T12). */
+export interface FollowUpDetails {
+  target: string
+  target_name: string
+  practitioner_name: string | null
+  last_visit: string | null
+}
+
 export interface CheckInResponse {
   session_id: string
   session_token: string

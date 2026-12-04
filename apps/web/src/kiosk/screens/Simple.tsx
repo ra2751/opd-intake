@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 
-import type { FollowUpPrompt } from '@/api/types'
+import type { FollowUpDetails, FollowUpPrompt } from '@/api/types'
 import { Button } from '@/components/ui/button'
 
 import { ChoiceList, ErrorBanner, Title } from '../Shell'
@@ -23,6 +23,35 @@ export function FollowUp({
         options={[t('followUp.yes'), t('followUp.no')]}
         onChoose={(choice) => onAnswer(choice === t('followUp.yes') ? 'yes' : 'no')}
       />
+    </>
+  )
+}
+
+/** After "Yes, it's a follow-up": which clinic (and last doctor) will be booked. */
+export function FollowUpConfirm({
+  details,
+  onConfirm,
+  onChange,
+}: {
+  details: FollowUpDetails
+  onConfirm: () => void
+  onChange: () => void
+}) {
+  const { t } = useTranslation()
+  const title = details.practitioner_name
+    ? t('followUp.confirmTitle', { clinic: details.target_name, doctor: details.practitioner_name })
+    : t('followUp.confirmTitleNoDoctor', { clinic: details.target_name })
+  return (
+    <>
+      <Title>{title}</Title>
+      <p className="mb-4 text-lead">{t('followUp.confirmBody')}</p>
+      <p className="mb-10 text-body text-ink-muted">{t('followUp.changeHint')}</p>
+      <div className="mt-auto grid gap-4 sm:grid-cols-2">
+        <Button onClick={onConfirm}>{t('followUp.confirm')}</Button>
+        <Button variant="secondary" onClick={onChange}>
+          {t('followUp.change')}
+        </Button>
+      </div>
     </>
   )
 }

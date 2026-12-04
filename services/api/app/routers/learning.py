@@ -1,6 +1,7 @@
-"""Learning-loop endpoints (T10b), backend only; the screens come in T12.
+"""Learning-loop endpoints (T10b; doctor reasons T12).
 
-- Doctor: "Right clinic?" thumbs up/down on the doctor card, optional reason.
+- Doctor: "Right clinic?" thumbs up/down on the doctor card. A thumbs-down needs a one-tap
+  reason; "Wrong clinic" also needs the correct clinic; an optional note is PII-redacted.
 - Staff: mark a red-flag alert as a false alarm (feeds the queue; never loosens a rule).
 - Reviewer (manager, doctor as clinician, admin): the learning queue and the review action.
 - Manager: data for the Learning panel.
@@ -39,8 +40,22 @@ def _http(exc: LearningError) -> HTTPException:
 
 class Feedback(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    right_clinic: bool
-    reason: str | None = Field(default=None, max_length=300)
+    thumbs_up: bool
+    reason_code: (
+        Literal[
+            "wrong_clinic", "summary_wrong", "questions_not_useful", "should_be_urgent", "other"
+        ]
+        | None
+    ) = None
+    correct_target: str | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+    @field_validator("correct_target")
+    @classmethod
+    def _known_target(cls, value: str | None) -> str | None:
+        if value is not None and value not in TARGETS:
+            raise ValueError(f"must be one of {sorted(TARGETS)}")
+        return value
 
 
 class FalseAlarm(BaseModel):
@@ -68,11 +83,12 @@ async def doctor_feedback(
     try:
         async with _engine(request).begin() as conn:
             fid = await queue.record_doctor_feedback(
-                conn, session_id, actor, body.right_clinic, body.reason
-            )
+                conn, session_id, actor, body.thumbs_up, body.reason_code,
+                body.correct_target, body.note,
+            )  # fmt: skip
     except LearningError as exc:
         raise _http(exc) from exc
-    return {"feedback_id": fid, "session_id": str(session_id), "right_clinic": body.right_clinic}
+    return {"feedback_id": fid, "session_id": str(session_id), "thumbs_up": body.thumbs_up}
 
 
 @router.post("/api/staff/red-flag-events/{event_id}/false-alarm")

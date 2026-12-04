@@ -2,6 +2,7 @@ import type { Session } from '@/api/client'
 import type {
   BookedStep,
   CheckInResponse,
+  FollowUpDetails,
   FollowUpPrompt,
   KioskStep,
   QuestionStep,
@@ -15,6 +16,7 @@ export type Screen =
   | { name: 'welcome' }
   | { name: 'checkin' }
   | { name: 'followUp'; prompt: FollowUpPrompt }
+  | { name: 'followUpConfirm'; details: FollowUpDetails }
   | { name: 'consent' }
   | { name: 'declined' }
   | { name: 'complaint' }
@@ -36,6 +38,7 @@ export interface KioskState {
 export type Action =
   | { type: 'start' }
   | { type: 'checkedIn'; response: CheckInResponse }
+  | { type: 'followUpDetails'; details: FollowUpDetails }
   | { type: 'followUpAnswered'; answer: 'yes' | 'no' }
   | { type: 'consented' }
   | { type: 'declined' }
@@ -77,6 +80,9 @@ export function reducer(state: KioskState, action: Action): KioskState {
         screen: follow_up ? { name: 'followUp', prompt: follow_up } : { name: 'consent' },
       }
     }
+    case 'followUpDetails':
+      // "Yes, it's a follow-up": confirm the clinic (and last doctor) before consent.
+      return { ...state, screen: { name: 'followUpConfirm', details: action.details } }
     case 'followUpAnswered':
       return { ...state, followUpAnswer: action.answer, screen: { name: 'consent' } }
     case 'consented':

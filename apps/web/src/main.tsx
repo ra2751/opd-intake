@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 
 import './i18n'
 import './index.css'
-import { Kiosk } from './kiosk/Kiosk'
+import { App } from './App'
 
 // Requests are mutations held only in memory; nothing is cached between patients.
 const queryClient = new QueryClient({
@@ -14,7 +14,7 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <Kiosk />
+      <App />
     </QueryClientProvider>
   </StrictMode>,
 )

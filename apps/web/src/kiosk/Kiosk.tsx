@@ -10,7 +10,7 @@ import { Booked } from './screens/Booked'
 import { CheckIn } from './screens/CheckIn'
 import { Complaint } from './screens/Complaint'
 import { Question } from './screens/Question'
-import { Consent, Emergency, FollowUp, Message } from './screens/Simple'
+import { Consent, Emergency, FollowUp, FollowUpConfirm, Message } from './screens/Simple'
 import { Summary } from './screens/Summary'
 import { Welcome } from './screens/Welcome'
 import { Shell } from './Shell'
@@ -84,7 +84,28 @@ export function Kiosk() {
         return (
           <FollowUp
             prompt={s.prompt}
-            onAnswer={(answer) => dispatch({ type: 'followUpAnswered', answer })}
+            onAnswer={(answer) =>
+              answer === 'no' || !session
+                ? dispatch({ type: 'followUpAnswered', answer: 'no' })
+                : void run(async () => {
+                    try {
+                      return { type: 'followUpDetails', details: await api.followUpDetails(session) }
+                    } catch (e) {
+                      // Never a dead end: without the details, go on as a follow-up anyway.
+                      if (e instanceof ApiError && e.kind !== 'network')
+                        return { type: 'followUpAnswered', answer: 'yes' }
+                      throw e
+                    }
+                  })
+            }
+          />
+        )
+      case 'followUpConfirm':
+        return (
+          <FollowUpConfirm
+            details={s.details}
+            onConfirm={() => dispatch({ type: 'followUpAnswered', answer: 'yes' })}
+            onChange={() => dispatch({ type: 'followUpAnswered', answer: 'no' })}
           />
         )
       case 'consent':
@@ -116,6 +137,7 @@ export function Kiosk() {
       case 'complaint':
         return (
           <Complaint
+            followUp={state.followUpAnswer === 'yes'}
             error={error}
             onRetry={onRetry}
             onSubmit={(body) =>

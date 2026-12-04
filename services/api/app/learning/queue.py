@@ -18,11 +18,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.auth.roles import Actor
+from app.llm.redaction import KnownPII, redact
 
-# Reason code -> plain words. Must match the app.learning_queue view (migration 0008).
+# Reason code -> plain words. Must match the app.learning_queue view (migration 0010).
 REASONS: Final[dict[str, str]] = {
     "staff_override": "Staff changed the suggested clinic",
-    "doctor_thumbs_down": "Doctor said the clinic was wrong",
+    "doctor_thumbs_down": "Doctor gave a thumbs-down",
+    "doctor_should_be_urgent": "Doctor said it should have been urgent or emergency",
     "low_confidence": "AI confidence below 0.70",
     "not_sure_answers": "Patient answered 'Not sure' 2 or more times",
     "red_flag_false_alarm": "Staff marked a red-flag alert as a false alarm",
@@ -32,6 +34,15 @@ LOW_CONFIDENCE: Final[float] = 0.70
 # Only a real "Not sure" counts. "Did not check" is a normal answer, not uncertainty.
 NOT_SURE_ANSWER: Final[str] = "Not sure"
 STATUSES: Final[tuple[str, ...]] = ("pending", "reviewed")
+# A doctor's thumbs-down needs one of these (migration 0010). wrong_clinic also needs the
+# correct clinic (the doctor's label); should_be_urgent puts the session first in the queue.
+DOCTOR_REASONS: Final[dict[str, str]] = {
+    "wrong_clinic": "Wrong clinic",
+    "summary_wrong": "Summary missing or wrong info",
+    "questions_not_useful": "Questions not useful",
+    "should_be_urgent": "Should have been urgent or emergency",
+    "other": "Other",
+}
 
 
 class LearningError(Exception):
@@ -71,29 +82,62 @@ async def audit(
 
 
 async def record_doctor_feedback(
-    conn: AsyncConnection, session_id: UUID, actor: Actor, right_clinic: bool, reason: str | None
+    conn: AsyncConnection,
+    session_id: UUID,
+    actor: Actor,
+    thumbs_up: bool,
+    reason_code: str | None = None,
+    correct_target: str | None = None,
+    note: str | None = None,
 ) -> int:
-    card = (
+    """Save the doctor's "Right clinic?" answer. The note is PII-redacted before it is stored
+    (the patient's own name too), so nothing identifying lands in the learning data."""
+    if thumbs_up and (reason_code or correct_target):
+        raise LearningError(422, "A thumbs-up takes no reason.")
+    if not thumbs_up and reason_code not in DOCTOR_REASONS:
+        raise LearningError(422, "Please choose a reason.")
+    if reason_code == "wrong_clinic" and not correct_target:
+        raise LearningError(422, "Please choose the correct clinic.")
+    if reason_code != "wrong_clinic" and correct_target:
+        raise LearningError(422, "A correct clinic goes only with 'Wrong clinic'.")
+    row = (
         await conn.execute(
-            text("SELECT doctor_card FROM app.intake_sessions WHERE id = :s"), {"s": session_id}
+            text(
+                "SELECT s.doctor_card, p.name FROM app.intake_sessions s "
+                "LEFT JOIN his.patients p ON p.id::text = s.patient_ref WHERE s.id = :s"
+            ),
+            {"s": session_id},
         )
     ).first()
-    if card is None:
+    if row is None:
         raise LearningError(404, "Session not found.")
-    if card[0] is None:
+    if row[0] is None:
         raise LearningError(409, "This session has no doctor card yet.")
+    clean = redact(note.strip(), KnownPII(name=row[1])).text if note and note.strip() else None
+    verdict = "up" if thumbs_up else "down"
     feedback_id = (
         await conn.execute(
             text(
-                "INSERT INTO app.doctor_feedback (session_id, actor_id, role, right_clinic, reason)"
-                " VALUES (:s, :a, :r, :ok, :why) RETURNING id"
+                "INSERT INTO app.doctor_feedback (session_id, actor_id, role, right_clinic, "
+                "verdict, reason_code, correct_target, reason) "
+                "VALUES (:s, :a, :r, :ok, :v, :rc, :ct, :why) RETURNING id"
             ),
-            {"s": session_id, "a": actor.id, "r": actor.role, "ok": right_clinic, "why": reason},
-        )
+            {
+                "s": session_id,
+                "a": actor.id,
+                "r": actor.role,
+                "ok": reason_code != "wrong_clinic",
+                "v": verdict,
+                "rc": reason_code,
+                "ct": correct_target,
+                "why": clean,
+            },
+        )  # fmt: skip
     ).scalar_one()
     await audit(
         conn, actor, "doctor_feedback", "intake_session", str(session_id), None,
-        {"feedback_id": feedback_id, "right_clinic": right_clinic, "reason": reason},
+        {"feedback_id": feedback_id, "verdict": verdict, "reason_code": reason_code,
+         "correct_target": correct_target, "note": clean},
     )  # fmt: skip
     return int(feedback_id)
 
@@ -153,6 +197,10 @@ def _queue_item(m: Any) -> dict[str, Any]:
         "reviewed_at": m["reviewed_at"].isoformat() if m["reviewed_at"] else None,
         "patient_summary": m["patient_summary"],
         "doctor_card": m["doctor_card"],
+        "priority": m["priority"],
+        "doctor_reason": m["doctor_reason"],
+        "doctor_label": m["doctor_label"],
+        "doctor_note": m["doctor_note"],
     }
 
 
@@ -170,7 +218,7 @@ async def list_queue(
             "WHERE (CAST(:st AS text) IS NULL OR q.status = :st) "
             "AND (CAST(:r AS text) IS NULL OR :r = ANY(q.reasons)) "
             "AND (CAST(:sid AS uuid) IS NULL OR q.session_id = :sid) "
-            "ORDER BY q.created_at DESC LIMIT :lim"
+            "ORDER BY (q.priority = 'high') DESC, q.created_at DESC LIMIT :lim"
         ),
         {"st": status, "r": reason, "sid": session_id, "lim": limit},
     )
@@ -245,6 +293,16 @@ async def learning_panel(conn: AsyncConnection, weeks: int = 8) -> dict[str, Any
         )
     )
     pending = {m["reason"]: int(m["n"]) for m in queue.mappings()}
+    doctor = await conn.execute(
+        text(
+            "SELECT f.reason_code, count(*) AS n FROM app.doctor_feedback f "
+            "JOIN app.intake_sessions s ON s.id = f.session_id "
+            "WHERE f.verdict = 'down' AND NOT s.is_test "
+            "AND f.at >= now() - make_interval(weeks => :w) GROUP BY 1"
+        ),
+        {"w": weeks},
+    )
+    doctor_counts = {m["reason_code"]: int(m["n"]) for m in doctor.mappings()}
     total_pending = (
         await conn.execute(text("SELECT count(*) FROM app.learning_queue WHERE status = 'pending'"))
     ).scalar_one()
@@ -266,5 +324,9 @@ async def learning_panel(conn: AsyncConnection, weeks: int = 8) -> dict[str, Any
         "queue_pending_by_reason": [
             {"code": code, "text": label, "count": pending.get(code, 0)}
             for code, label in REASONS.items()
+        ],
+        "doctor_thumbs_down_by_reason": [
+            {"code": code, "text": label, "count": doctor_counts.get(code, 0)}
+            for code, label in DOCTOR_REASONS.items()
         ],
     }

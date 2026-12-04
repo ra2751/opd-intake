@@ -1,10 +1,12 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// Two kinds of browser test:
+// Three kinds of browser test:
 // - screens: every kiosk screen with a mocked API, at both sizes: screenshot, axe (WCAG 2.2 AA),
 //   touch-target and overflow checks. No backend needed; runs in CI.
-// - walkthroughs: five end-to-end paths against the real local API (`E2E_API=1`), which runs
-//   app.devserver with the scripted AI stand-in (no cost). Local only.
+// - staff: every staff screen per role at laptop size with a mocked API, same checks; runs in CI.
+// - walkthroughs: kiosk paths, and staff paths (override, doctor feedback, undo no-show), against
+//   the real local API (`E2E_API=1`), which runs app.devserver with the scripted AI stand-in (no
+//   cost) and the local sign-in stand-in. Local only.
 
 const withApi = process.env.E2E_API === '1'
 const sizes = {
@@ -26,12 +28,27 @@ export default defineConfig({
       testMatch: /screens\.spec\.ts/,
       use: { viewport, deviceScaleFactor: 1 },
     })),
+    // Staff pages are used on a laptop (1366x768), the main size for the console.
+    {
+      name: 'screens-staff-laptop',
+      testMatch: /staff\.spec\.ts/,
+      use: { viewport: sizes.laptop, deviceScaleFactor: 1 },
+    },
     ...(withApi
       ? Object.entries(sizes).map(([name, viewport]) => ({
           name: `walkthroughs-${name}`,
-          testMatch: /walkthroughs\.spec\.ts/,
+          testMatch: /(^|\/)walkthroughs\.spec\.ts/,
           use: { viewport, deviceScaleFactor: 1 },
         }))
+      : []),
+    ...(withApi
+      ? [
+          {
+            name: 'walkthroughs-staff-laptop',
+            testMatch: /staff-walkthroughs\.spec\.ts/,
+            use: { viewport: sizes.laptop, deviceScaleFactor: 1 },
+          },
+        ]
       : []),
   ],
   webServer: [
@@ -44,7 +61,7 @@ export default defineConfig({
     ...(withApi
       ? [
           {
-            command: 'cd ../../services/api && uv run python -m app.devserver',
+            command: 'cd ../../services/api && uv run python -m app.devserver --local-sign-in',
             url: 'http://127.0.0.1:8000/health',
             reuseExistingServer: true,
             timeout: 120_000,

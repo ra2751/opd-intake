@@ -50,6 +50,7 @@ const FREE_Q = {
   number: 4,
   max_questions: 6,
 }
+const GM_NAME = 'General Medicine'
 const SUMMARY = {
   type: 'summary',
   patient_summary: [
@@ -72,6 +73,12 @@ const BOOKED = {
   slot: { id: 'slot-1', start: '2026-12-04T11:30:00Z', practitioner_name: 'Liam Chatterjee' },
   qr_payload: 'OPD1|session|OR-336|slot-1',
   message: 'You are booked. Please wait to be called by your token number.',
+}
+const FOLLOW_UP_DETAILS = {
+  target: 'ORTHO',
+  target_name: 'Orthopaedics (bones and joints)',
+  practitioner_name: 'Liam Chatterjee',
+  last_visit: '2026-11-29',
 }
 const FOLLOW_UP = {
   question: 'Is this a follow-up for your Orthopaedics (bones and joints) visit?',
@@ -107,6 +114,7 @@ async function mockApi(page: Page, m: Mock) {
   await page.route('**/api/intake/sessions/*/consent', (r) =>
     reply(r, m.consent ?? { status: 'consented', message: null, body_areas: [] }),
   )
+  await page.route('**/api/intake/sessions/*/follow-up', (r) => reply(r, FOLLOW_UP_DETAILS))
   await page.route('**/api/intake/sessions/*/complaint', (r) =>
     reply(r, m.complaint ?? CHECKLIST, m.status?.complaint),
   )
@@ -171,11 +179,56 @@ test('04 follow-up, 05 consent, 06 declined', async ({ page }, info) => {
   await expect(page.getByRole('heading', { name: FOLLOW_UP.question })).toBeVisible()
   await checkScreen(page, info, '04-follow-up')
   await page.getByRole('button', { name: 'Yes' }).click()
+  await expect(
+    page.getByRole('heading', {
+      name: 'Book a follow-up with Orthopaedics (bones and joints) (Liam Chatterjee)?',
+    }),
+  ).toBeVisible()
+  await checkScreen(page, info, '04b-follow-up-confirm')
+  await page.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByRole('heading', { name: 'Before we start' })).toBeVisible()
   await checkScreen(page, info, '05-consent')
   await page.getByRole('button', { name: "I don't agree" }).click()
   await expect(page.getByText('Please go to the front desk. Our staff will help you check in.')).toBeVisible()
   await checkScreen(page, info, '06-consent-declined')
+})
+
+test('07b follow-up: "Anything new since your last visit?"', async ({ page }, info) => {
+  await mockApi(page, { checkIn: { session_id: 's1', session_token: 't1', follow_up: FOLLOW_UP } })
+  await page.goto('/')
+  await checkInReturning(page)
+  await page.getByRole('button', { name: 'Yes' }).click()
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await page.getByRole('button', { name: 'I agree' }).click()
+  await expect(page.getByRole('heading', { name: 'Anything new since your last visit?' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'No, just my follow-up' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What brings you here today?' })).toHaveCount(0)
+  await checkScreen(page, info, '07b-anything-new')
+  let sent: unknown = null
+  await page.route('**/api/intake/sessions/*/complaint', async (r) => {
+    sent = r.request().postDataJSON()
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CHECKLIST) })
+  })
+  await page.getByRole('button', { name: 'No, just my follow-up' }).click()
+  await expect(page.getByRole('checkbox', { name: 'None of these' })).toBeVisible() // safety first
+  expect(sent).toEqual({ body_area: 'general', text: 'No, just my follow-up. Nothing new since my last visit.' })
+})
+
+test('04c follow-up "Change" goes on as a normal visit', async ({ page }) => {
+  let consent: unknown = null
+  await mockApi(page, { checkIn: { session_id: 's1', session_token: 't1', follow_up: FOLLOW_UP } })
+  await page.route('**/api/intake/sessions/*/consent', async (r) => {
+    consent = r.request().postDataJSON()
+    await r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ status: 'consented', message: null, body_areas: [] }) })
+  })
+  await page.goto('/')
+  await checkInReturning(page)
+  await page.getByRole('button', { name: 'Yes' }).click()
+  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'I agree' }).click()
+  await expect(page.getByRole('heading', { name: 'What brings you here today?' })).toBeVisible()
+  expect(consent).toEqual({ accepted: true, follow_up_answer: 'no' })
 })
 
 test('07 complaint, 08 loading, 09 checklist, 10 question, 11 free text', async ({ page }, info) => {
@@ -244,6 +297,28 @@ test('13 summary, 14 something wrong, 15-16 booked and done', async ({ page }, i
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible()
   await expect(page.getByText('OR-336')).toHaveCount(0)
+})
+
+test('13b below the confidence bar: General Medicine, staff confirm', async ({ page }, info) => {
+  const low = {
+    ...SUMMARY,
+    routed_target: 'GM',
+    routed_target_name: GM_NAME,
+    needs_review: true,
+  }
+  await mockApi(page, { answers: [low] })
+  await page.goto('/')
+  await toComplaint(page)
+  await fillComplaint(page)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('checkbox', { name: 'None of these' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText(`We will send you to: ${GM_NAME}`)).toBeVisible()
+  await expect(
+    page.getByText('Our staff will confirm the right clinic for you before you see the doctor.'),
+  ).toBeVisible()
+  await expect(page.getByText('Orthopaedics')).toHaveCount(0) // never a specialist clinic
+  await checkScreen(page, info, '13b-summary-low-confidence')
 })
 
 test('17 error that never dead-ends, 18 network error with retry', async ({ page }, info) => {

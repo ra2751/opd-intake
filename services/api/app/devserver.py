@@ -2,6 +2,7 @@
 
     cd services/api && uv run python -m app.devserver            # scripted AI stand-in, no cost
     cd services/api && uv run python -m app.devserver --real     # real providers (paid)
+    cd services/api && uv run python -m app.devserver --local-sign-in   # staff demo sign-in, local
 
 The default replaces the LLM with a scripted stand-in so the kiosk can be built and tested
 end to end without paid calls: it asks the first question the bank offers and stops after two
@@ -10,8 +11,14 @@ not measured; the eval suite measures the real model. Everything else is the rea
 red-flag rules, the danger-sign checklist, the follow-up shortcut, summaries and booking.
 
 Demo patients and today's slots are seeded first (app/agent/demo.py; existing patients use OTP
-123456). Every session is marked as test traffic (left out of the learning queue and panels).
-Local database only (RUNTIME_DATABASE_URL from `make runtime-role`).
+123456). Sessions are ordinary (not test traffic) so they show in the staff queue and the
+learning queue while you try the staff pages; `--test-traffic` marks them as test traffic instead
+(left out of queues and panels). Local database only (RUNTIME_DATABASE_URL from
+`make runtime-role`), never Supabase.
+
+Staff sign-in uses Supabase Auth (SUPABASE_URL) and the demo accounts from .env. Before those
+exist, `--local-sign-in` uses a local stand-in (app/auth/local_sign_in.py): demo buttons on,
+throwaway passwords and signing key made in memory for this run.
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ from app.agent.demo import (
     seed,
 )
 from app.agent.schemas import DANGER_SCREEN_ID
+from app.auth.local_sign_in import LocalSignIn
 from app.config import read_env
 from app.db.session import runtime_database_url
 from app.main import create_app
@@ -80,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Local intake API for frontend work.")
     parser.add_argument("--real", action="store_true", help="real LLM providers (paid)")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--test-traffic", action="store_true", help="mark sessions as test traffic")
+    parser.add_argument(
+        "--local-sign-in", action="store_true", help="local stand-in for Supabase Auth"
+    )
     args = parser.parse_args(argv)
     owner = read_env("TEST_DATABASE_URL")
     if owner is None:
@@ -88,11 +100,21 @@ def main(argv: list[str] | None = None) -> int:
     asyncio.run(seed(owner))
     factory = real_gateway_factory if args.real else scripted_gateway_factory(ScriptedLLM(stand_in))
     base = f"http://127.0.0.1:{args.port}"
+    local = LocalSignIn() if args.local_sign_in else None
+    if local is not None:
+        local.enable_demo_buttons()
     app = create_app(
         runtime_database_url(), his_base_url=base, gateway_factory=factory,
-        test_traffic=True,
+        test_traffic=args.test_traffic,
+        verifier=local.verifier() if local else None,
+        auth_transport=local.transport() if local else None,
     )  # fmt: skip
     print(f"API on {base} ({'REAL providers, paid' if args.real else 'scripted stand-in'})")
+    print(
+        "Staff sign-in: "
+        + ("local stand-in, demo buttons on" if args.local_sign_in else "Supabase Auth")
+        + ("; sessions are test traffic" if args.test_traffic else "")
+    )
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     return 0
 
