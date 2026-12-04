@@ -23,7 +23,7 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from app.auth.tokens import TokenVerifier
-from app.routers.auth import DEMO_EMAILS
+from app.routers.auth import DEMO_DOCTOR_CLINIC, DEMO_EMAILS
 
 ISSUER: Final[str] = "http://local-sign-in.invalid/auth/v1"
 KID: Final[str] = "local-1"
@@ -55,7 +55,8 @@ class LocalSignIn:
             "email": DEMO_EMAILS[role],  # type: ignore[index]
             "iat": now,
             "exp": now + LIFETIME_SECONDS,
-            "app_metadata": {"role": role},
+            "app_metadata": {"role": role}
+            | ({"clinic": DEMO_DOCTOR_CLINIC} if role == "doctor" else {}),
         }
         return jwt.encode(claims, self.key, algorithm="ES256", headers={"kid": KID})
 

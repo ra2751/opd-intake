@@ -3,6 +3,7 @@
     cd services/api && uv run python -m app.devserver            # scripted AI stand-in, no cost
     cd services/api && uv run python -m app.devserver --real     # real providers (paid)
     cd services/api && uv run python -m app.devserver --local-sign-in   # staff demo sign-in, local
+    cd services/api && uv run python -m app.devserver --demo-day        # a realistic morning first
 
 The default replaces the LLM with a scripted stand-in so the kiosk can be built and tested
 end to end without paid calls: it asks the first question the bank offers and stops after two
@@ -11,7 +12,10 @@ not measured; the eval suite measures the real model. Everything else is the rea
 red-flag rules, the danger-sign checklist, the follow-up shortcut, summaries and booking.
 
 Demo patients and today's slots are seeded first (app/agent/demo.py; existing patients use OTP
-123456). Sessions are ordinary (not test traffic) so they show in the staff queue and the
+123456). `--demo-day` first clears the local sessions and seeds a realistic morning
+(app/demo_day.py, the same as `make demo-day`).
+
+Sessions are ordinary (not test traffic) so they show in the staff queue and the
 learning queue while you try the staff pages; `--test-traffic` marks them as test traffic instead
 (left out of queues and panels). Local database only (RUNTIME_DATABASE_URL from
 `make runtime-role`), never Supabase.
@@ -42,6 +46,7 @@ from app.agent.schemas import DANGER_SCREEN_ID
 from app.auth.local_sign_in import LocalSignIn
 from app.config import read_env
 from app.db.session import runtime_database_url
+from app.demo_day import demo_day
 from app.main import create_app
 
 # Words in the complaint -> clinic, for the stand-in only. First match wins.
@@ -92,12 +97,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--local-sign-in", action="store_true", help="local stand-in for Supabase Auth"
     )
+    parser.add_argument(
+        "--demo-day", action="store_true", help="clear local sessions, seed a realistic morning"
+    )
     args = parser.parse_args(argv)
     owner = read_env("TEST_DATABASE_URL")
     if owner is None:
         print("TEST_DATABASE_URL is not set")
         return 2
-    asyncio.run(seed(owner))
+    asyncio.run(demo_day(owner) if args.demo_day else seed(owner))
     factory = real_gateway_factory if args.real else scripted_gateway_factory(ScriptedLLM(stand_in))
     base = f"http://127.0.0.1:{args.port}"
     local = LocalSignIn() if args.local_sign_in else None

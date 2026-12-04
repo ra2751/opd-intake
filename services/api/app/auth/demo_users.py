@@ -19,7 +19,7 @@ import httpx
 
 from app.auth.roles import Role
 from app.config import read_env
-from app.routers.auth import DEMO_EMAILS, demo_password
+from app.routers.auth import DEMO_DOCTOR_CLINIC, DEMO_EMAILS, demo_password
 
 
 def _headers(secret: str) -> dict[str, str]:
@@ -55,7 +55,10 @@ async def ensure_demo_users(
     ) as client:
         for role, password in passwords.items():
             email = DEMO_EMAILS[role]
-            body = {"password": password, "app_metadata": {"role": role}, "email_confirm": True}
+            meta: dict[str, str] = {"role": role}
+            if role == "doctor":
+                meta["clinic"] = DEMO_DOCTOR_CLINIC
+            body = {"password": password, "app_metadata": meta, "email_confirm": True}
             existing = await _find(client, email)
             if existing is None:
                 response = await client.post("/admin/users", json={"email": email, **body})

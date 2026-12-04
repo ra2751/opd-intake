@@ -6,6 +6,8 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Header, Request
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.agent.questionnaire import follow_up_target
 from app.agent.schemas import (
@@ -20,6 +22,7 @@ from app.agent.schemas import (
 )
 from app.agent.service import IntakeService, KioskError
 from app.his_adapter.client import HisError
+from app.staff.kiosks import KIOSK_ID
 
 router = APIRouter(prefix="/api/intake", tags=["intake"])
 Token = Annotated[str | None, Header(alias="X-Session-Token")]
@@ -33,8 +36,23 @@ def _service(request: Request) -> IntakeService:
 
 
 @router.post("/sessions", status_code=201)
-async def check_in(request: Request, body: Annotated[CheckInRequest, Body()]) -> CheckInResponse:
-    return await _service(request).check_in(body)
+async def check_in(
+    request: Request,
+    body: Annotated[CheckInRequest, Body()],
+    kiosk_id: Annotated[str | None, Header(alias="X-Kiosk-Id", max_length=32)] = None,
+) -> CheckInResponse:
+    """Check in. X-Kiosk-Id (optional) says which kiosk, so staff know where to go if an
+    emergency alert fires; an id that is not in the expected form is ignored."""
+    response = await _service(request).check_in(body)
+    kiosk = (kiosk_id or "").strip().lower()
+    if KIOSK_ID.match(kiosk):
+        engine = cast(AsyncEngine, request.app.state.engine)
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE app.intake_sessions SET kiosk_id = :k WHERE id = :s"),
+                {"k": kiosk, "s": response.session_id},
+            )
+    return response
 
 
 @router.post("/sessions/{session_id}/consent")

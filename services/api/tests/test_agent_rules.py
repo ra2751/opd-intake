@@ -17,6 +17,7 @@ from app.agent.questionnaire import (
     DANGER_SIGNS,
     FIXED_QUESTIONS,
     MAX_CANDIDATES,
+    body_part_met,
     candidates,
     checklist_options,
     checklist_signs,
@@ -271,3 +272,104 @@ def test_every_question_worded_around_a_symptom_has_a_needs_filter() -> None:
     ]
     assert missing == []
     assert needs_met({q.id: q for q in BANK.questions}["mv_02"], "my hands shake when resting")
+
+
+# ---- body-part questions (bank v5) ----
+
+SHOULDER_QS = {f"os_0{i}" for i in range(1, 6)}
+BACK_QS = {f"ob_0{i}" for i in range(1, 8)}
+NECK_QS = {"on_01", "on_02", "on_03"}
+HAND_QS = {f"ow_0{i}" for i in range(1, 6)}
+
+
+def _ever_offered(complaint: str, area: str) -> set[str]:
+    """Every question the AI could be offered for this complaint, whatever was asked before."""
+    offered: set[str] = set()
+    asked: list[str] = []
+    for _ in range(12):
+        batch = [q.id for q in candidates(BANK, asked, None, area, 50, complaint)]
+        if not batch:
+            break
+        offered |= set(batch)
+        asked += batch[:3]
+    return offered
+
+
+@pytest.mark.parametrize(
+    ("complaint", "area", "never"),
+    [
+        ("My elbow hurts when I carry a bag.", "arm", SHOULDER_QS | HAND_QS),
+        ("My knee is swollen and painful.", "leg", SHOULDER_QS | BACK_QS | NECK_QS | HAND_QS),
+        ("My ankle hurts after I twisted it.", "leg", SHOULDER_QS | BACK_QS | HAND_QS | {"oj_07"}),
+        ("My wrist hurts when I type.", "arm", SHOULDER_QS | BACK_QS | NECK_QS | {"oj_07"}),
+        ("My neck is stiff and sore.", "back", SHOULDER_QS | BACK_QS | HAND_QS | {"oj_07"}),
+        ("My lower back aches after work.", "back", SHOULDER_QS | NECK_QS | HAND_QS | {"oj_07"}),
+        ("My hip hurts when I walk.", "leg", SHOULDER_QS | {"oj_07"}),
+    ],
+)  # fmt: skip
+def test_body_part_questions_need_the_patient_to_name_that_body_part(
+    complaint: str, area: str, never: set[str]
+) -> None:
+    assert not never & _ever_offered(complaint, area)
+
+
+@pytest.mark.parametrize(
+    ("complaint", "area", "expected"),
+    [
+        ("My shoulder hurts when I lift my arm.", "arm", SHOULDER_QS),
+        ("My lower back aches after work.", "back", BACK_QS),
+        ("My neck is stiff and sore.", "back", NECK_QS),
+        ("My wrist hurts and my fingers tingle.", "arm", HAND_QS),
+        ("My knee hurts on the stairs.", "leg", {"oj_05", "oj_07"}),
+    ],
+)  # fmt: skip
+def test_body_part_questions_are_still_asked_when_the_patient_names_it(
+    complaint: str, area: str, expected: set[str]
+) -> None:
+    assert expected & _ever_offered(complaint, area)
+
+
+def test_an_elbow_complaint_gets_joint_questions() -> None:
+    assert complaint_groups(BANK, "My elbow hurts when I carry a bag.", "arm") == ["joint_pain"]
+    first = {q.id for q in candidates(BANK, [], None, "arm", 6, "My elbow hurts.")}
+    assert first and first <= {q.id for q in BANK.in_group("joint_pain")}
+
+
+def test_a_body_part_answer_counts_as_naming_it() -> None:
+    index = {q.id: q for q in BANK.questions}
+    assert not body_part_met(index["os_01"], "My arm hurts")
+    assert body_part_met(index["os_01"], "My arm hurts Does the pain spread to your shoulder?")
+    assert body_part_met(index["ob_01"], "Lower BACK pain") and not body_part_met(
+        index["ob_01"], "pain in my side"
+    )
+
+
+@pytest.mark.parametrize(
+    ("complaint", "area", "never", "some"),
+    [
+        ("My elbow hurts when I carry a bag.", "arm", SHOULDER_QS | HAND_QS, {"oj_03", "nv_02"}),
+        ("My shoulder hurts at night.", "arm", set(), {"os_01", "os_02"}),
+        ("Pain between my shoulder blades.", "back", BACK_QS | NECK_QS, {"oj_03"}),
+        ("My lower back hurts.", "back", NECK_QS, {"ob_01", "ob_02"}),
+    ],
+)  # fmt: skip
+def test_the_fixed_questionnaire_skips_other_body_parts(
+    complaint: str, area: str, never: set[str], some: set[str]
+) -> None:
+    ids = [q.id for q in fixed_questions(BANK, area, [], complaint)]
+    assert 1 <= len(ids) <= MAX_QUESTIONS - 1
+    assert not never & set(ids) and some <= set(ids)
+
+
+def test_every_question_about_one_body_part_has_a_body_part_filter() -> None:
+    names = re.compile(
+        r"\b(?:shoulder|back|neck|knee|wrist|elbow|ankle)\b|hand or wrist|onto your hand",
+        re.IGNORECASE,
+    )
+    general = {"on_04", "nv_07", "ca_04", "ur_03"}  # about spread or symptoms, not one body part
+    missing = [
+        q.id
+        for q in BANK.questions
+        if names.search(q.text) and q.body_part is None and not q.is_safety and q.id not in general
+    ]
+    assert missing == []

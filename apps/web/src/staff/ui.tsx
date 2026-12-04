@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Label, Textarea } from '@/components/ui/fields'
 import { cn } from '@/lib/utils'
 
+import type { PatientInfo } from './api'
 import { useAuth } from './auth'
 import { PAGES, pagesFor, type Page } from './guard'
 import { navigate } from './router'
@@ -215,5 +216,20 @@ export function Notice({ children }: { children: ReactNode }) {
     <p role="status" className="mb-4 rounded-kiosk border-2 border-success/50 bg-success-soft px-4 py-3 text-body text-success">
       {children}
     </p>
+  )
+}
+
+/** Name, then age and sex, e.g. "Gopal Reddy · 64 · Male". */
+export function PatientLine({ patient }: { patient: PatientInfo | null }) {
+  const { t } = useTranslation()
+  if (!patient) return null
+  const sex: string = patient.sex ? t(`staff.sex.${patient.sex}` as const) : ''
+  const details: string =
+    patient.age !== null && sex ? t('staff.ageSex', { age: patient.age, sex }) : String(patient.age ?? sex)
+  return (
+    <>
+      <span className="font-bold">{patient.name}</span>
+      {details !== '' ? <span className="text-ink"> · {details}</span> : null}
+    </>
   )
 }

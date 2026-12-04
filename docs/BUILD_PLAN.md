@@ -97,7 +97,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - **Accept:** full kiosk path works against the local API; touch targets ≥ 48 px; no layout break at 1080×1920 portrait and 1366×768; keyboard and screen-reader basics pass.
 
 ### T12 Auth + console + doctor view (120 min)
-Status: Part A done (Supabase Auth with roles and route guards, demo sign-in, front-desk console, doctor view with structured thumbs-down feedback, kiosk follow-up confirm and "Anything new since your last visit?"). Part B (KPI cards, AI Governance tab, Learning panel) next.
+Status: Part A done (Supabase Auth with roles and route guards, demo sign-in, front-desk console, doctor view with structured thumbs-down feedback, kiosk follow-up confirm and "Anything new since your last visit?"). Part B Sections 1–3 done (`make demo-day`; front desk: alert acknowledge -> resolve with patient, kiosk location and running timer, patient columns, plain-English notes; doctor: own clinic queue, call in -> seen, identity, confidence, review and follow-up badges; bank v5 body-part questions). Next: Sections 4–6 (navigation by role, manager dashboards, AI Governance, Learning panel).
 - Supabase Auth with roles and route guards.
 - Combined console: live queue (polling 5 s), accept/override with reason, red-flag alert banner, KPI cards (wait time, doctor minutes per consult baseline vs kiosk, no-show rate, correct allocation, staff feedback widget), AI Governance tab (cost: ₹/session p50/p95, daily spend, AI cost vs ₹10 price; quality: eval history, override rate, cap-hit rate; safety: red-flag triggers, recall gate; kill switch and model switch, audited).
 - Doctor view: next-patient card.

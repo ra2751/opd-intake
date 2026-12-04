@@ -7,3 +7,13 @@ export function timeIST(iso: string | null): string {
     minute: '2-digit',
   }).format(new Date(iso))
 }
+
+/** A calendar date (YYYY-MM-DD from the API) as e.g. "29 Nov 2026". */
+export function dateIST(day: string): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(`${day}T12:00:00+05:30`))
+}

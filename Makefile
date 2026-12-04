@@ -2,7 +2,7 @@
 # Supabase is used only with MIGRATE_TARGET=supabase, and never for downgrades.
 API := services/api
 
-.PHONY: db test check migrate seed run runtime-role eval eval-real noshow-train noshow-score mark-no-shows learning-export
+.PHONY: db test check migrate seed run runtime-role demo-day eval eval-real noshow-train noshow-score mark-no-shows learning-export
 
 db:
 	docker compose up -d --wait
@@ -26,6 +26,11 @@ run: runtime-role
 # RUNTIME_DATABASE_URL to .env (value never printed). Rerun after the container restarts.
 runtime-role: migrate
 	cd $(API) && uv run python -m app.db.runtime_role
+
+# A realistic OPD morning for demos and walkthroughs (LOCAL database only): clears every local
+# intake session, then seeds 21 synthetic patients across all 8 clinics (app/demo_day.py).
+demo-day: migrate
+	cd $(API) && uv run python -m app.demo_day
 
 # T9 eval suite on the LOCAL database. `eval` uses a scripted provider (no cost); `eval-real`
 # makes paid calls (about Rs 15, capped at Rs 40) and writes the report to evals/reports/.

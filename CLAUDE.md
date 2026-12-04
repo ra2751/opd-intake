@@ -103,7 +103,7 @@ Schema `app`:
 ## 6. API surface
 
 Intake (kiosk, anonymous session token after check-in):
-- `POST /api/intake/sessions` → check-in (existing via phone + simulated OTP `123456`, or new registration)
+- `POST /api/intake/sessions` → check-in (existing via phone + simulated OTP `123456`, or new registration). Optional `X-Kiosk-Id` header (the kiosk's id, from `?kiosk=` or `VITE_KIOSK_ID`): stored on the session so an alert says where the patient is (names from `KIOSK_LOCATIONS`)
 - `POST /api/intake/sessions/{id}/consent`
 - `POST /api/intake/sessions/{id}/complaint` → body area + free text; returns first question
 - `POST /api/intake/sessions/{id}/answer` → returns `{type: "question" | "emergency" | "summary", ...}`
@@ -114,10 +114,12 @@ Staff sign-in (T12, `app/routers/auth.py`): the API signs in to Supabase Auth fo
 - Development headers `X-Actor-Id` / `X-Actor-Role` still work in tests (`create_app(dev_auth=True)`) and with `AUTH_DEV_HEADERS=true` locally; refused for Supabase
 
 Staff/doctor/manager (Supabase JWT + role):
-- `GET /api/staff/queue` (front_desk, manager, admin): today's non-test sessions with suggested clinic, confidence, flags (emergency and urgent, "Unsure on a danger sign"), open alerts, today's no-shows, the 8 targets. The console polls it every 5 s
+- `GET /api/staff/queue` (front_desk, manager, admin): today's non-test sessions with patient name, age/sex, short complaint, follow-up flag, suggested clinic, confidence, flags and plain-English review notes ("Patient wasn't sure about a danger sign – please check"); active alerts (not resolved, not false alarm) with patient, kiosk location, alerted/acknowledged times, unacknowledged emergencies first; today's no-shows; the 8 targets. The console polls it every 5 s
+- `POST /api/staff/red-flag-events/{id}/acknowledge` ("staff on the way": who + when) then `.../resolve` (only after acknowledge; the alert leaves the active list): front_desk, manager, admin; audited (`alert_acknowledge`, `alert_resolve`)
 - `POST /api/staff/sessions/{id}/decision` (accept | override + target + reason): audited (`staff_accept` / `staff_override`, reason PII-redacted); an override moves the booking to the first free slot in the new clinic through the HIS adapter (`staff_rebook`) and feeds the learning queue
 - `POST /api/staff/appointments/{id}/undo-no-show` (reason): no_show -> arrived, sets `arrived_at`, audited with before/after
-- `GET /api/doctor/next?target=` (doctor): next booked patient today without feedback; doctor card only (complaint, duration, answers as asked, danger signs ticked, clinic, confirmed by)
+- `GET /api/doctor/next` (doctor): the signed-in doctor's own clinic only (`app_metadata.clinic` on the account; none set -> 403). The patient called in, else the next by appointment time; `waiting` counts this clinic's patients not yet called in. Card: name, age, sex, token, appointment time, clinic, AI confidence, "went to staff review (low confidence)", follow-up + last visit, complaint, duration, answers as asked, danger signs ticked, confirmed by
+- `POST /api/doctor/sessions/{id}/call-in` then `.../seen` (doctor, own clinic, one patient at a time): audited (`doctor_call_in`, `doctor_seen` with consult minutes); the HIS appointment goes arrived, then completed, through the HIS adapter
 - `GET /api/intake/sessions/{id}/follow-up` (kiosk session token): clinic and last doctor for the follow-up confirm step ("Book a follow-up with <clinic> (<doctor>)?")
 - `GET /api/manager/kpis`, `GET /api/governance/metrics`
 - `GET /api/manager/noshow/high-risk?date=` (default tomorrow: high-risk appointments, top-3 reasons, reminder suggestion), `POST /api/manager/noshow/score?date=` (T10; manager, admin)
@@ -132,7 +134,7 @@ Simulated HIS (FHIR R4-style): `GET/POST /his/Patient`, `GET /his/Practitioner`,
 State: session_id, age, sex, complaint, body_area, turns[], target_probs{8}, llm_calls, questions_asked, red_flag, status.
 
 Nodes:
-1. `next_step` (LLM, structured output): given complaint + turns, return updated `target_probs` and the next `question_id` from the bank for the leading candidates (or one free-form question, max once). **One LLM call per turn.** Bank v4 (T9, from the specialist draft; NOT clinically validated) groups questions by complaint (back pain, headache, fits... 15 groups). Code picks the complaint's groups from its words first; the body-area tap adds groups only when the words match none. It offers their questions in phase order (1 easy opening, 2 describe, 3 deciding), only "needs" questions whose words the patient used (every question worded around a symptom, such as "the shaking" or "the attack", needs the patient to have mentioned it). Every question has a neutral option ("Not sure" or "Doesn't apply to me"), so no answer is forced, and a `status` (draft | approved | retired) and `version`: the agent never uses retired questions (`load_bank` leaves them out). Code never offers a safety question (the checklist always asks those), one the complaint already answers (`app/agent/facts.py`: side, duration, body part, sudden onset, matched to the bank's `fact` field, plus `answered_by` patterns; a negated or hedged mention does not count, so it errs on asking), or a repeat (one "how long" answer covers every "how long" question); it offers only questions for the leading 2-3 clinics, and the free-form question only after two answers. Known facts go to the AI as `facts_known`. Temperature 0 where the model accepts it (Claude Haiku 5.5 allows only its default).
+1. `next_step` (LLM, structured output): given complaint + turns, return updated `target_probs` and the next `question_id` from the bank for the leading candidates (or one free-form question, max once). **One LLM call per turn.** Bank v4 (T9, from the specialist draft; NOT clinically validated) groups questions by complaint (back pain, headache, fits... 15 groups). Code picks the complaint's groups from its words first; the body-area tap adds groups only when the words match none. It offers their questions in phase order (1 easy opening, 2 describe, 3 deciding), only "needs" questions whose words the patient used (every question worded around a symptom, such as "the shaking" or "the attack", needs the patient to have mentioned it), and (bank v5, T12) only body-part questions (`body_part` regex: shoulder, back, neck, hand and wrist, knee, leg joints) about a body part the patient named; the fixed questionnaire skips them the same way. Every question has a neutral option ("Not sure" or "Doesn't apply to me"), so no answer is forced, and a `status` (draft | approved | retired) and `version`: the agent never uses retired questions (`load_bank` leaves them out). Code never offers a safety question (the checklist always asks those), one the complaint already answers (`app/agent/facts.py`: side, duration, body part, sudden onset, matched to the bank's `fact` field, plus `answered_by` patterns; a negated or hedged mention does not count, so it errs on asking), or a repeat (one "how long" answer covers every "how long" question); it offers only questions for the leading 2-3 clinics, and the free-form question only after two answers. Known facts go to the AI as `facts_known`. Temperature 0 where the model accepts it (Claude Haiku 5.5 allows only its default).
 2. `await_answer` (LangGraph interrupt; the API resumes with the answer).
 3. `red_flag_check` (code) → if hit: status=emergency, write `red_flag_events`, stop.
 4. `stop_check` (code): top prob ≥ 0.70 and required fields filled, OR caps hit → summarise; else loop to `next_step`.
@@ -208,13 +210,18 @@ make learning-export
 cd services/api && uv run python -m app.devserver      # --real uses the paid providers
 #   --local-sign-in: staff demo sign-in with a local stand-in for Supabase Auth (before the demo
 #   accounts exist); --test-traffic: mark sessions as test traffic (default: ordinary, so they show
-#   in the staff queue)
+#   in the staff queue); --demo-day: start from a fresh demo morning (below); --port (default 8000)
+# demo data (T12): clear local sessions, seed a realistic morning (21 synthetic patients, all 8
+# clinics, 1 emergency, 1 urgent, 1 override, 1 no-show, follow-ups). LOCAL database only.
+make demo-day
 # staff demo accounts (T12): create or update the 4 Supabase Auth users from .env (no DB seeding)
 cd services/api && uv run python -m app.auth.demo_users
 cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck && npm test
 cd apps/web && npm run e2e:screens        # every kiosk screen at both sizes and every staff screen
                                           # per role at 1366x768: axe + touch targets (CI)
-cd apps/web && npm run e2e:walkthroughs   # kiosk and staff paths against the local API (local only)
+cd apps/web && npm run e2e:walkthroughs   # staff screens on a fresh demo morning, then kiosk and staff
+                                          # paths against the local API (local only; API_PORT=8001
+                                          # if :8000 is busy)
 ```
 
 ## 10. Environment variables (never commit; .env.example lists names only)
@@ -225,7 +232,7 @@ cd apps/web && npm run e2e:walkthroughs   # kiosk and staff paths against the lo
 `HIS_BASE_URL`, `CLINICAL_MODULE_ENABLED=false`, `USD_INR_RATE`,
 `TEST_DATABASE_URL` (local Docker test database for integration tests; never Supabase),
 `RUNTIME_DATABASE_URL` (the API's app_runtime login role on the local database; written by `make runtime-role`),
-`SUPABASE_SECRET_KEY` (T12: only for `python -m app.auth.demo_users`), `DEMO_MODE` (T12: `true` shows the demo sign-in buttons; unset in production), `DEMO_PASSWORD_FRONT_DESK` / `_DOCTOR` / `_MANAGER` / `_ADMIN` (T12: demo account passwords, never in code).
+`SUPABASE_SECRET_KEY` (T12: only for `python -m app.auth.demo_users`), `DEMO_MODE` (T12: `true` shows the demo sign-in buttons; unset in production), `DEMO_PASSWORD_FRONT_DESK` / `_DOCTOR` / `_MANAGER` / `_ADMIN` (T12: demo account passwords, never in code), `KIOSK_LOCATIONS` (T12, optional: `kiosk-1=Main entrance, ground floor;kiosk-2=...`; not secret). Frontend: `VITE_KIOSK_ID` (optional, default `kiosk-1`).
 
 ## 11. How to work
 

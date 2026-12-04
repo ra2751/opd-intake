@@ -6,11 +6,11 @@ import { checkScreen, OUT } from './helpers'
 import { answerUntilSummary, checkIn, consentAndComplain, expectBooked, NONE, tick } from './kiosk-steps'
 
 // Staff walkthroughs against the real local API (`npm run e2e:walkthroughs`; the devserver runs
-// with --local-sign-in so the demo buttons work before the Supabase demo accounts exist). A real
-// patient is booked at the kiosk first, then staff act on it through the staff pages, and the
-// learning queue is read back over the API as the manager would see it.
+// with --local-sign-in so the demo buttons work before the Supabase demo accounts exist, and with
+// --demo-day so the screens show a realistic morning). Patients are booked at the kiosk, staff act
+// through the staff pages, and the results are read back over the API.
 
-const API = 'http://127.0.0.1:8000'
+const API = `http://127.0.0.1:${process.env.API_PORT ?? '8000'}`
 const GM = 'General Medicine'
 
 test.describe.configure({ mode: 'serial' })
@@ -112,36 +112,91 @@ test('W1 front desk changes the clinic -> the case appears in the learning queue
   })
 })
 
-test('W2 doctor thumbs-down "Should have been urgent" -> learning queue, high priority', async ({ page, request }, info) => {
-  await bookAtKiosk(page, '90000 10005', 'Leg, hip or foot', 'My knee has been swollen and warm for a week.')
+test('W2 doctor (own clinic): call in, thumbs-down "Should have been urgent", seen, next patient', async ({ page, request }, info) => {
   await signIn(page, 'Doctor')
   await expect(page.getByRole('heading', { name: 'Next patient' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Yes' })).toBeVisible()
+  await expect(page.getByText(/^Orthopaedics \(bones and joints\) · \d+ patients? waiting$/)).toBeVisible()
+  const card = page.getByRole('article')
+  const first = (await card.getByText(/^OR-\d+$/).textContent())!.trim()
   await checkScreen(page, info, 'W2a-doctor-card', 'walkthroughs-staff')
-  const saved = page.waitForResponse((r) => r.url().includes('/api/doctor/sessions/') && r.url().endsWith('/feedback'))
+
+  const called = page.waitForResponse((r) => r.url().endsWith('/call-in'))
+  await page.getByRole('button', { name: 'Call in' }).click()
+  const sessionId = new URL((await called).url()).pathname.split('/')[4]
+  await expect(page.getByRole('heading', { name: /^In your room since / })).toBeVisible()
   await page.getByRole('button', { name: 'No', exact: true }).click()
   await page.getByRole('radio', { name: 'Should have been urgent or emergency' }).click()
-  await page.getByLabel('Note (optional)').fill('Hot swollen knee, should have been flagged urgent')
+  await page.getByLabel('Note (optional)').fill('Should have been flagged urgent at the kiosk')
   await checkScreen(page, info, 'W2b-doctor-thumbs-down', 'walkthroughs-staff')
-  await page.getByRole('button', { name: 'Save and show next patient' }).click()
-  const res = await saved
-  expect(res.ok()).toBeTruthy()
-  const sessionId = new URL(res.url()).pathname.split('/')[4]
+  const saved = page.waitForResponse((r) => r.url().endsWith('/feedback'))
+  await page.getByRole('button', { name: 'Save feedback' }).click()
+  expect((await saved).ok()).toBeTruthy()
   await expect(page.getByRole('status')).toHaveText('Thank you. Your feedback was saved.')
   await checkScreen(page, info, 'W2c-doctor-saved', 'walkthroughs-staff')
 
+  const seen = page.waitForResponse((r) => r.url().endsWith('/seen'))
+  await page.getByRole('button', { name: 'Seen – show next patient' }).click()
+  const step = (await (await seen).json()) as { consult_minutes: number; appointment_id: string | null }
+  await expect(page.getByRole('button', { name: 'Call in' })).toBeVisible()
+  const next = (await card.getByText(/^OR-\d+$/).textContent())!.trim()
+  expect(next).not.toBe(first) // the next patient in this clinic
+  await checkScreen(page, info, 'W2d-doctor-next-patient', 'walkthroughs-staff')
+
+  const appt = (await (await request.get(`${API}/his/Appointment/${step.appointment_id}`)).json()) as { status: string }
+  expect(appt.status).toBe('fulfilled') // arrived at call-in, completed at seen (HIS adapter)
   const item = await learningItem(request, sessionId)
   expect(item.reasons.map((r) => r.code)).toContain('doctor_should_be_urgent')
   expect(item.priority).toBe('high')
   expect(item.doctor_reason).toBe('should_be_urgent')
   expect(item.position).toBe(0) // high priority comes first
-  evidence(info, 'doctor thumbs-down -> learning queue', {
+  evidence(info, 'doctor call in -> thumbs-down -> seen -> next', {
     session_id: sessionId,
+    token: first,
+    next_token: next,
+    consult_minutes: step.consult_minutes,
+    his_status_after_seen: appt.status,
     reasons: item.reasons,
     priority: item.priority,
-    doctor_reason: item.doctor_reason,
-    doctor_note: item.doctor_note,
     queue_position: item.position,
+  })
+})
+
+test('W4 emergency at the kiosk: the desk acknowledges (staff on the way), then resolves', async ({ page }, info) => {
+  await checkIn(page, '90000 10002', '/?kiosk=kiosk-2')
+  const followUp = page.getByRole('button', { name: 'No', exact: true })
+  if (await followUp.isVisible().catch(() => false)) await followUp.click()
+  await consentAndComplain(page, 'Chest', 'Tight chest since this morning.')
+  await tick(page, 'Chest pain together with shortness of breath')
+  await expect(page.getByRole('heading', { name: 'Staff have been alerted' })).toBeVisible()
+
+  await signIn(page, 'Front desk')
+  const alerts = page.getByRole('region', { name: /^Alerts \(\d+\)$/ })
+  const alert = alerts
+    .getByRole('listitem')
+    .filter({ hasText: 'Demo Redflag Patient' })
+    .filter({ hasText: 'Where: OPD block kiosk, first floor' })
+  await expect(alert).toHaveCount(1)
+  await expect(alert).toContainText('Demo Redflag Patient · 61 · Male · Emergency – no booking')
+  await expect(alert).toContainText(/Waiting \d\d:\d\d/)
+  await checkScreen(page, info, 'W4a-desk-emergency-alert', 'walkthroughs-staff')
+  const acked = page.waitForResponse((r) => r.url().endsWith('/acknowledge'))
+  await alert.getByRole('button', { name: 'Acknowledge (staff on the way)' }).click()
+  const ack = (await (await acked).json()) as { event_id: number; acknowledged_by: string; acknowledged_at: string }
+  await expect(alert).toContainText('Staff on the way: frontdesk@demo-hospital.test (front desk) at')
+  await expect(alert.getByRole('button', { name: 'Resolved' })).toBeVisible()
+  await checkScreen(page, info, 'W4b-desk-acknowledged', 'walkthroughs-staff')
+  const resolved = page.waitForResponse((r) => r.url().endsWith('/resolve'))
+  await alert.getByRole('button', { name: 'Resolved' }).click()
+  const res = (await (await resolved).json()) as { resolved_by: string; resolved_at: string }
+  await expect(page.getByRole('status')).toHaveText('Resolved. The alert has left the list.')
+  await expect(alert).toHaveCount(0)
+  await checkScreen(page, info, 'W4c-desk-resolved', 'walkthroughs-staff')
+  evidence(info, 'emergency acknowledge -> resolve', {
+    event_id: ack.event_id,
+    acknowledged_by: ack.acknowledged_by,
+    acknowledged_at: ack.acknowledged_at,
+    resolved_by: res.resolved_by,
+    resolved_at: res.resolved_at,
   })
 })
 

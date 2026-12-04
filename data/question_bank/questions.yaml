@@ -13,6 +13,9 @@
 # red_flag_id: ticking the sign fires that rule (app/safety/red_flags.yaml).
 # urgent:      a Yes (or a tick) gives staff a priority tag; no emergency screen.
 # needs:       only offered if the complaint or answers mention one of these words.
+# body_part:   a regex: only offered if the complaint or answers name this body part (on top of
+#              `needs`). Questions about one body part (shoulder, back, neck, hand and wrist,
+#              knee, leg joints) are never asked about another one (v5).
 # fact:        the complaint already answers it when code reads that fact (app/agent/facts.py).
 # answered_by: a regex on the complaint; a plain (not negated or hedged) match means already
 #              answered, so it is not offered. Never set on a safety question.
@@ -25,7 +28,7 @@
 #
 # Plain-English rule: a school student should understand every question.
 
-version: 4
+version: 5
 targets:
   GM: General Medicine
   ORTHO: Orthopaedics (bones and joints)
@@ -46,7 +49,7 @@ groups:
     areas: [back]
   joint_pain:
     targets: [ORTHO, GM]
-    match: '\bknees?\b|\bhips?\b|ankle|\bjoints?\b|\btoes?\b|\blegs? (?:hurts?|pain)|\bleg\b|calf|\bfoot\b|\bfeet\b'
+    match: '\bknees?\b|\bhips?\b|\belbows?\b|ankle|\bjoints?\b|\btoes?\b|\blegs? (?:hurts?|pain)|\bleg\b|calf|\bfoot\b|\bfeet\b'
     areas: [leg]
   shoulder_pain:
     targets: [ORTHO, NEURO_NEUROMUSCULAR]
@@ -281,6 +284,7 @@ questions:
   # ---- back_pain ----
   - id: ob_01
     text: How long have you had this back pain?
+    body_part: '\bback\b|backache|spine|spinal|sciatica|lumbar'
     phase: 1
     groups:
     - back_pain
@@ -308,6 +312,7 @@ questions:
     version: 1
   - id: ob_02
     text: How did the pain start?
+    body_part: '\bback\b|backache|spine|spinal|sciatica|lumbar'
     phase: 1
     groups:
     - back_pain
@@ -333,6 +338,7 @@ questions:
     version: 1
   - id: ob_03
     text: Does the pain go down into one or both legs?
+    body_part: '\bback\b|backache|spine|spinal|sciatica|lumbar'
     phase: 2
     groups:
     - back_pain
@@ -358,6 +364,7 @@ questions:
     version: 1
   - id: ob_04
     text: Is it worse when you sit or bend, and better when you walk or lie down?
+    body_part: '\bback\b|backache|spine|spinal|sciatica|lumbar'
     phase: 2
     groups:
     - back_pain
@@ -382,6 +389,7 @@ questions:
     version: 1
   - id: ob_05
     text: Do you feel numbness, tingling or weakness in your leg or foot?
+    body_part: '\bback\b|backache|spine|spinal|sciatica|lumbar'
     phase: 3
     groups:
     - back_pain
@@ -398,6 +406,7 @@ questions:
     version: 1
   - id: ob_06
     text: Is the pain worse at night or when you are resting?
+    body_part: '\bback\b|backache|spine|spinal|sciatica|lumbar'
     phase: 3
     groups:
     - back_pain
@@ -423,6 +432,7 @@ questions:
     version: 1
   - id: ob_07
     text: Do you have fever or weight loss without trying, along with the back pain?
+    body_part: '\bback\b|backache|spine|spinal|sciatica|lumbar'
     phase: 3
     groups:
     - back_pain
@@ -458,6 +468,7 @@ questions:
   # ---- neck_pain ----
   - id: on_01
     text: How long have you had this neck pain?
+    body_part: '\bneck\b|cervical'
     phase: 1
     groups:
     - neck_pain
@@ -485,6 +496,7 @@ questions:
     version: 1
   - id: on_02
     text: Does the pain spread to your shoulder, arm or hand?
+    body_part: '\bneck\b|cervical'
     phase: 2
     groups:
     - neck_pain
@@ -510,6 +522,7 @@ questions:
     version: 1
   - id: on_03
     text: Is it worse after long hours at a desk, phone or computer?
+    body_part: '\bneck\b|cervical'
     phase: 2
     groups:
     - neck_pain
@@ -656,6 +669,7 @@ questions:
     version: 1
   - id: oj_05
     text: Is it worse after walking or climbing stairs, and better with rest?
+    body_part: '\bknees?\b|\bhips?\b|ankle|\blegs?\b|\bfoot\b|\bfeet\b|\btoes?\b|calf|\bjoints?\b'
     phase: 2
     groups:
     - joint_pain
@@ -706,6 +720,7 @@ questions:
     version: 1
   - id: oj_07
     text: Does the knee lock, give way or click?
+    body_part: '\bknees?\b'
     phase: 3
     groups:
     - joint_pain
@@ -777,6 +792,7 @@ questions:
   # ---- shoulder_pain ----
   - id: os_01
     text: How long have you had this shoulder pain?
+    body_part: 'shoulder'
     phase: 1
     groups:
     - shoulder_pain
@@ -803,6 +819,7 @@ questions:
     version: 1
   - id: os_02
     text: Can you lift your arm above your head?
+    body_part: 'shoulder'
     phase: 2
     groups:
     - shoulder_pain
@@ -819,6 +836,7 @@ questions:
     version: 1
   - id: os_03
     text: Is it worse at night or when you lie on that shoulder?
+    body_part: 'shoulder'
     phase: 2
     groups:
     - shoulder_pain
@@ -834,6 +852,7 @@ questions:
     version: 1
   - id: os_04
     text: Did it start after an injury or a fall?
+    body_part: 'shoulder'
     phase: 2
     groups:
     - shoulder_pain
@@ -849,6 +868,7 @@ questions:
     version: 1
   - id: os_05
     text: Does the pain start in your neck and travel down to the shoulder?
+    body_part: 'shoulder'
     phase: 3
     groups:
     - shoulder_pain
@@ -865,6 +885,7 @@ questions:
   # ---- hand_wrist_pain ----
   - id: ow_01
     text: How long have you had this hand or wrist problem?
+    body_part: '\bhands?\b|wrist|fingers?|thumb|\bgrip\b|\bpalms?\b|\bdrop'
     phase: 1
     groups:
     - hand_wrist_pain
@@ -883,6 +904,7 @@ questions:
     version: 1
   - id: ow_02
     text: Did it start after a fall onto your hand?
+    body_part: '\bhands?\b|wrist|fingers?|thumb|\bgrip\b|\bpalms?\b|\bdrop'
     phase: 2
     groups:
     - hand_wrist_pain
@@ -898,6 +920,7 @@ questions:
     version: 1
   - id: ow_03
     text: Is there swelling or a lump near the wrist or fingers?
+    body_part: '\bhands?\b|wrist|fingers?|thumb|\bgrip\b|\bpalms?\b|\bdrop'
     phase: 2
     groups:
     - hand_wrist_pain
@@ -913,6 +936,7 @@ questions:
     version: 1
   - id: ow_04
     text: Do your thumb and first two fingers feel numb or tingly, especially at night?
+    body_part: '\bhands?\b|wrist|fingers?|thumb|\bgrip\b|\bpalms?\b|\bdrop'
     phase: 3
     groups:
     - hand_wrist_pain
@@ -928,6 +952,7 @@ questions:
     version: 1
   - id: ow_05
     text: Is your grip weaker, or do you drop things?
+    body_part: '\bhands?\b|wrist|fingers?|thumb|\bgrip\b|\bpalms?\b|\bdrop'
     phase: 3
     groups:
     - hand_wrist_pain

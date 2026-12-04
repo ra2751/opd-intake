@@ -116,13 +116,16 @@ def checklist_options(bank: QuestionBank, complaint: str, body_area: str) -> lis
     return [*signs, NOT_SURE_SIGN, NONE_OF_THESE]
 
 
-# After the checklist: up to 5 questions per body area (no safety questions: already asked).
+# After the checklist: up to 5 questions per body area (no safety questions: already asked), in
+# this order, skipping any about a body part the patient did not name (the general questions at
+# the end of "back" and "arm" fill in, so an elbow is never asked shoulder questions).
+FIXED_COUNT: Final[int] = 5
 FIXED_QUESTIONS: Final[dict[str, tuple[str, ...]]] = {
     "head": ("hd_01", "hd_02", "hd_03", "hd_05", "st_02"),
     "chest": ("cd_01", "cd_02", "cd_03", "ca_05", "cd_04"),
     "abdomen": ("sm_02", "sm_01", "sm_03", "ur_01", "fc_02"),
-    "back": ("ob_01", "ob_02", "ob_03", "ob_05", "on_02"),
-    "arm": ("os_01", "os_02", "ow_03", "ow_04", "nv_01"),
+    "back": ("ob_01", "ob_02", "ob_03", "ob_05", "on_02", "oj_03", "nv_02"),
+    "arm": ("os_01", "os_02", "ow_03", "ow_04", "nv_01", "oj_03", "oi_04", "nv_02"),
     "leg": ("oj_02", "oj_01", "oj_03", "oj_04", "nv_01"),
     "general": ("fc_01", "fc_02", "fc_03", "gm_05", "sm_01"),
 }
@@ -150,10 +153,15 @@ TOKEN_PREFIX: Final[dict[str, str]] = {
 }
 
 
-def fixed_questions(bank: QuestionBank, body_area: str, asked: Sequence[str]) -> list[Question]:
+def fixed_questions(
+    bank: QuestionBank, body_area: str, asked: Sequence[str], patient_text: str = ""
+) -> list[Question]:
+    """The fixed questionnaire still to ask (AI off): the area's first FIXED_COUNT questions that
+    fit the patient's words, minus those already asked."""
     index = {q.id: q for q in bank.questions}
     order = FIXED_QUESTIONS.get(body_area, FIXED_QUESTIONS["general"])
-    return [index[qid] for qid in order if qid not in asked]
+    fitting = [index[qid] for qid in order if body_part_met(index[qid], patient_text)]
+    return [q for q in fitting[:FIXED_COUNT] if q.id not in asked]
 
 
 TOP_TARGETS: Final[int] = 3  # offer only questions for the leading 2-3 clinics
@@ -177,6 +185,13 @@ def needs_met(question: Question, patient_text: str) -> bool:
     return any(
         re.search(rf"\b{re.escape(word)}", patient_text, re.IGNORECASE) for word in question.needs
     )
+
+
+def body_part_met(question: Question, patient_text: str) -> bool:
+    """A question about one body part is offered only if the patient's words name it."""
+    if question.body_part is None:
+        return True
+    return re.search(question.body_part, patient_text, re.IGNORECASE) is not None
 
 
 def complaint_weights(bank: QuestionBank, body_area: str, complaint: str) -> dict[str, float]:
@@ -216,7 +231,8 @@ def candidates(
 ) -> list[Question]:
     """The questions offered to the LLM. Never a safety question (the checklist always asks
     those), never one the complaint already answers (app/agent/facts.py) or a repeat of an asked
-    one, and only "needs" questions whose words the patient used. Questions of the complaint's
+    one, only "needs" questions whose words the patient used, and only body-part questions about
+    a body part the patient named. Questions of the complaint's
     groups come first (all groups when none matches), in phase order: the lowest phase left is
     offered, topped up from the next phase to MIN_OFFERED. Within that, only questions for the
     leading 2-3 clinics (topped up from the rest)."""
@@ -234,6 +250,7 @@ def candidates(
         and q.id not in covered
         and q.id not in known
         and needs_met(q, words)
+        and body_part_met(q, words)
     ]
     in_groups = [q for q in open_qs if groups & set(q.groups)] if groups else []
     pool = in_groups or open_qs

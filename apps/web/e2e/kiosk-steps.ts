@@ -31,8 +31,9 @@ export function recordSteps(page: Page, info: TestInfo, name: string): () => voi
   }
 }
 
-export async function checkIn(page: Page, phone: string) {
-  await page.goto('/')
+/** `start` is the kiosk's start URL, e.g. "/?kiosk=kiosk-2" for the second kiosk. */
+export async function checkIn(page: Page, phone: string, start = '/') {
+  await page.goto(start)
   await page.getByRole('button', { name: 'Start' }).click()
   await page.getByLabel('Mobile number').fill(phone)
   await page.getByRole('button', { name: 'Send code' }).click()

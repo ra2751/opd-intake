@@ -25,6 +25,8 @@ const REASONS = [
 ]
 const TODAY = '2026-12-04'
 const at = (hhmm: string) => `${TODAY}T${hhmm}:00+05:30`
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+const UNSURE_NOTE = "Patient wasn't sure about a danger sign – please check"
 
 const EMAIL: Record<string, string> = {
   front_desk: 'frontdesk@demo-hospital.test',
@@ -39,9 +41,13 @@ function item(over: object) {
     created_at: at('09:12'),
     status: 'booked',
     token_no: 'OR-101',
+    patient: { name: 'Arjun Nair', age: 55, sex: 'male' },
+    complaint: 'Swollen shoulder, cannot lift arm properly',
+    follow_up: false,
     suggested_target: 'ORTHO',
     suggested_name: TARGETS[1].name,
     confidence: 0.82,
+    low_confidence: false,
     final_target: null,
     final_name: null,
     decision: null,
@@ -49,6 +55,7 @@ function item(over: object) {
     override_reason: null,
     needs_review: false,
     review_reason: null,
+    review_notes: [],
     slot: { start: at('10:30'), practitioner_name: 'Liam Chatterjee' },
     appointment: { id: 'a1', status: 'booked' },
     flags: [],
@@ -64,30 +71,48 @@ const QUEUE = {
       session_id: 's-gm',
       created_at: at('09:20'),
       token_no: 'GM-102',
+      patient: { name: 'Suresh Patil', age: 50, sex: 'male' },
+      complaint: 'Pain in many joints and tiredness',
       suggested_target: 'GM',
       suggested_name: 'General Medicine',
       confidence: null,
+      low_confidence: true,
       needs_review: true,
-      review_reason: 'confidence below 70%; priority: unsure on danger sign',
+      review_reason: 'low confidence (top ORTHO 0.52); priority: unsure on danger sign: the danger-sign checklist',
+      review_notes: ['AI was not sure (below 70%) – please confirm the clinic', UNSURE_NOTE],
       flags: [
-        { event_id: 2, rule_id: 'UNSURE-DANGER-SIGN', level: 'urgent', label: 'Unsure on a danger sign', false_alarm: false },
+        { event_id: 2, rule_id: 'UNSURE-DANGER-SIGN', level: 'urgent', label: UNSURE_NOTE, false_alarm: false, resolved: false },
       ],
     }),
     item({
       session_id: 's-calf',
       created_at: at('09:31'),
       token_no: 'GM-103',
+      patient: { name: 'Kavita Joshi', age: 38, sex: 'female' },
+      complaint: 'Left calf swollen and sore',
       suggested_target: 'GM',
       suggested_name: 'General Medicine',
       confidence: 0.74,
       needs_review: true,
-      review_reason: 'priority: swollen painful calf',
-      flags: [{ event_id: 3, rule_id: 'RF-CALFCLOT-01', level: 'urgent', label: 'Swollen, painful calf', false_alarm: false }],
+      review_reason: 'priority: RF-CALFCLOT-01 (calf + swollen)',
+      review_notes: ['Urgent sign: Swollen, painful calf – please check'],
+      flags: [{ event_id: 3, rule_id: 'RF-CALFCLOT-01', level: 'urgent', label: 'Swollen, painful calf', false_alarm: false, resolved: false }],
+    }),
+    item({
+      session_id: 's-fu',
+      created_at: at('09:05'),
+      token_no: 'OR-097',
+      patient: { name: 'Lakshmi Menon', age: 52, sex: 'female' },
+      complaint: 'Knee pain is back, same as before',
+      follow_up: true,
+      confidence: null,
     }),
     item({
       session_id: 's-acc',
       created_at: at('08:55'),
       token_no: 'CA-099',
+      patient: { name: 'Meena Kapoor', age: 59, sex: 'female' },
+      complaint: 'Racing heart now and then',
       suggested_target: 'CARDIO',
       suggested_name: TARGETS[2].name,
       confidence: 0.91,
@@ -101,18 +126,35 @@ const QUEUE = {
       created_at: at('09:40'),
       status: 'emergency',
       token_no: null,
+      patient: { name: 'Gopal Reddy', age: 64, sex: 'male' },
+      complaint: null,
       suggested_target: null,
       suggested_name: null,
       confidence: null,
       slot: null,
       appointment: null,
-      flags: [{ event_id: 1, rule_id: 'RF-CHEST-01', level: 'emergency', label: 'Chest pain or pressure', false_alarm: false }],
+      flags: [{ event_id: 1, rule_id: 'RF-CHEST-01', level: 'emergency', label: 'Chest pain or pressure', false_alarm: false, resolved: false }],
     }),
   ],
   alerts: [
-    { event_id: 1, rule_id: 'RF-CHEST-01', level: 'emergency', label: 'Chest pain or pressure', false_alarm: false, session_id: 's-em', token_no: null, alerted_at: at('09:40') },
-    { event_id: 3, rule_id: 'RF-CALFCLOT-01', level: 'urgent', label: 'Swollen, painful calf', false_alarm: false, session_id: 's-calf', token_no: 'GM-103', alerted_at: at('09:31') },
-    { event_id: 2, rule_id: 'UNSURE-DANGER-SIGN', level: 'urgent', label: 'Unsure on a danger sign', false_alarm: false, session_id: 's-gm', token_no: 'GM-102', alerted_at: at('09:20') },
+    {
+      event_id: 1, rule_id: 'RF-CHEST-01', level: 'emergency', label: 'Chest pain or pressure', false_alarm: false,
+      resolved: false, session_id: 's-em', token_no: null, patient: { name: 'Gopal Reddy', age: 64, sex: 'male' },
+      kiosk_location: 'Main entrance kiosk, ground floor', alerted_at: minutesAgo(4), acknowledged_at: null,
+      acknowledged_by: null,
+    },
+    {
+      event_id: 3, rule_id: 'RF-CALFCLOT-01', level: 'urgent', label: 'Swollen, painful calf', false_alarm: false,
+      resolved: false, session_id: 's-calf', token_no: 'GM-103', patient: { name: 'Kavita Joshi', age: 38, sex: 'female' },
+      kiosk_location: 'OPD block kiosk, first floor', alerted_at: minutesAgo(12), acknowledged_at: minutesAgo(10),
+      acknowledged_by: 'frontdesk@demo-hospital.test (front desk)',
+    },
+    {
+      event_id: 2, rule_id: 'UNSURE-DANGER-SIGN', level: 'urgent', label: UNSURE_NOTE, false_alarm: false,
+      resolved: false, session_id: 's-gm', token_no: 'GM-102', patient: { name: 'Suresh Patil', age: 50, sex: 'male' },
+      kiosk_location: 'OPD block kiosk, first floor', alerted_at: minutesAgo(25), acknowledged_at: null,
+      acknowledged_by: null,
+    },
   ],
   no_shows: [
     { appointment_id: 'ns-1', slot_start: at('08:30'), practitioner_name: 'Asha Rao', target: 'GM', target_name: 'General Medicine', patient_name: 'Kavya Iyer', token_no: 'GM-090' },
@@ -121,10 +163,20 @@ const QUEUE = {
 }
 
 const NEXT = {
+  clinic: 'ORTHO',
+  clinic_name: TARGETS[1].name,
   waiting: 3,
   patient: {
     session_id: 's-ortho',
     token_no: 'OR-101',
+    patient: { name: 'Arjun Nair', age: 55, sex: 'male' },
+    status: 'waiting',
+    called_in_at: null,
+    confidence: 0.82,
+    low_confidence: false,
+    follow_up: false,
+    last_visit: null,
+    feedback_given: false,
     slot_start: at('10:30'),
     practitioner_name: 'Liam Chatterjee',
     clinic: 'ORTHO',
@@ -141,6 +193,20 @@ const NEXT = {
   },
   targets: TARGETS,
   reasons: REASONS,
+}
+
+// The patient after the first one is seen: a follow-up that also went to staff review.
+const SECOND = {
+  ...NEXT.patient,
+  session_id: 's-fu',
+  token_no: 'OR-097',
+  patient: { name: 'Lakshmi Menon', age: 52, sex: 'female' },
+  confidence: null,
+  low_confidence: true,
+  follow_up: true,
+  last_visit: { date: '2026-11-29', clinic: 'ORTHO', clinic_name: TARGETS[1].name },
+  slot_start: at('10:40'),
+  chief_complaint: 'Knee pain is back, same as before',
 }
 
 interface Sent {
@@ -171,8 +237,24 @@ async function mockStaffApi(page: Page, opts: { demo?: boolean; next?: object } 
   await page.route('**/api/staff/queue', (r) => json(r, QUEUE))
   await page.route('**/api/staff/sessions/*/decision', (r) => json(r, (record(r), { ok: true })))
   await page.route('**/api/staff/red-flag-events/*/false-alarm', (r) => json(r, (record(r), { ok: true })))
+  await page.route('**/api/staff/red-flag-events/*/acknowledge', (r) => json(r, (record(r), { ok: true })))
+  await page.route('**/api/staff/red-flag-events/*/resolve', (r) => json(r, (record(r), { ok: true })))
   await page.route('**/api/staff/appointments/*/undo-no-show', (r) => json(r, (record(r), { ok: true })))
-  await page.route('**/api/doctor/next', (r) => json(r, opts.next ?? NEXT))
+  // The doctor's queue moves: call in -> in the room; seen -> the next patient.
+  let step: 'waiting' | 'called_in' | 'next' = 'waiting'
+  await page.route('**/api/doctor/next', (r) => {
+    if (opts.next) return json(r, opts.next)
+    if (step === 'next') return json(r, { ...NEXT, waiting: 2, patient: SECOND })
+    return json(r, { ...NEXT, waiting: step === 'called_in' ? 2 : 3, patient: { ...NEXT.patient, status: step, called_in_at: step === 'called_in' ? at('10:31') : null } })
+  })
+  await page.route('**/api/doctor/sessions/*/call-in', (r) => {
+    step = 'called_in'
+    return json(r, (record(r), { ok: true }))
+  })
+  await page.route('**/api/doctor/sessions/*/seen', (r) => {
+    step = 'next'
+    return json(r, (record(r), { ok: true }))
+  })
   await page.route('**/api/doctor/sessions/*/feedback', (r) => json(r, (record(r), { thumbs_up: false })))
   return sent
 }
@@ -224,10 +306,29 @@ test('S04-S07 front desk: alerts, live queue, change clinic, false alarm, undo n
   await expect(page).toHaveURL(/\/staff\/desk$/)
   await expect(page.getByRole('heading', { name: 'Front desk', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Alerts (3)' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: "Today's patients (5)" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "Today's patients (6)" })).toBeVisible()
   await expect(page.getByText('Chest pain or pressure').first()).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Below 70%', exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: '82%', exact: true })).toBeVisible()
+  // Plain text: patient, age/sex and complaint; follow-up; emergency rows; review notes.
+  const ortho = page.getByRole('row').filter({ hasText: 'OR-101' })
+  await expect(ortho).toContainText('Arjun Nair · 55 · Male')
+  await expect(ortho).toContainText('Swollen shoulder, cannot lift arm properly')
+  await expect(page.getByRole('row').filter({ hasText: 'OR-097' }).getByRole('cell', { name: 'Follow-up', exact: true })).toBeVisible()
+  await expect(page.getByRole('rowheader', { name: 'Emergency – no booking' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'GM-102' })).toContainText(UNSURE_NOTE)
+  await expect(page.getByText('priority:', { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('cell', { name: 'None', exact: true })).toHaveCount(0)
+  // Emergency alert: who, where, a running timer, unacknowledged on top.
+  const alertList = page.getByRole('region', { name: 'Alerts (3)' })
+  const emergency = alertList.getByRole('listitem').filter({ hasText: 'Chest pain or pressure' })
+  await expect(emergency).toContainText('Gopal Reddy · 64 · Male')
+  await expect(emergency).toContainText('Emergency – no booking')
+  await expect(emergency).toContainText('Where: Main entrance kiosk, ground floor')
+  await expect(emergency).toContainText(/Waiting 0[3-9]:\d\d/)
+  await expect(alertList.getByRole('listitem').filter({ hasText: 'Swollen, painful calf' })).toContainText(
+    'Staff on the way: frontdesk@demo-hospital.test (front desk) at',
+  )
   await expect(page.getByText('Accepted by frontdesk@demo-hospital.test (front desk)')).toBeVisible()
   await expect(page.getByText('Signed in as frontdesk@demo-hospital.test (Front desk)')).toBeVisible()
   const nav = page.getByRole('navigation', { name: 'Staff pages' })
@@ -235,6 +336,14 @@ test('S04-S07 front desk: alerts, live queue, change clinic, false alarm, undo n
   await expect(nav).not.toContainText('Doctor')
   await expectTokenNotStored(page)
   await checkScreen(page, info, 'S04-desk', 'staff')
+
+  // Acknowledge the emergency (staff on the way), resolve the acknowledged calf alert.
+  await emergency.getByRole('button', { name: 'Acknowledge (staff on the way)' }).click()
+  await expect(page.getByRole('status')).toHaveText('Acknowledged. Staff on the way.')
+  expect(sent['/api/staff/red-flag-events/1/acknowledge']).toHaveLength(1)
+  await alertList.getByRole('listitem').filter({ hasText: 'Swollen, painful calf' }).getByRole('button', { name: 'Resolved' }).click()
+  await expect(page.getByRole('status')).toHaveText('Resolved. The alert has left the list.')
+  expect(sent['/api/staff/red-flag-events/3/resolve']).toHaveLength(1)
 
   // Change clinic (override) with a reason.
   await page.getByRole('button', { name: 'Change clinic, Token OR-101' }).click()
@@ -260,7 +369,7 @@ test('S04-S07 front desk: alerts, live queue, change clinic, false alarm, undo n
   expect(sent['/api/staff/sessions/s-gm/decision']).toEqual([{ action: 'accept' }])
 
   // Mark an urgent alert as a false alarm.
-  await page.getByRole('listitem').filter({ hasText: 'Swollen, painful calf' }).getByRole('button', { name: 'Mark false alarm' }).click()
+  await alertList.getByRole('listitem').filter({ hasText: 'Swollen, painful calf' }).getByRole('button', { name: 'Mark false alarm' }).click()
   const fa = page.getByRole('dialog', { name: 'Mark this alert as a false alarm?' })
   await fa.getByLabel('Reason').fill('Calf swelling is from an old sprain, checked at desk')
   await checkScreen(page, info, 'S06-desk-false-alarm', 'staff')
@@ -287,41 +396,51 @@ test('S08 the queue refreshes on its own every 5 seconds', async ({ page }) => {
     if (r.url().endsWith('/api/staff/queue')) calls += 1
   })
   await demoSignIn(page, 'Front desk')
-  await expect(page.getByRole('heading', { name: "Today's patients (5)" })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "Today's patients (6)" })).toBeVisible()
   const before = calls
   await page.waitForTimeout(5_600)
   expect(calls).toBeGreaterThan(before)
 })
 
-test('S09-S11 doctor: next-patient card, thumbs-down with reason and clinic', async ({ page }, info) => {
+test('S09-S11 doctor: own clinic, call in, thumbs-down with reason and clinic, seen, next', async ({ page }, info) => {
   const sent = await mockStaffApi(page)
   await demoSignIn(page, 'Doctor')
   await expect(page).toHaveURL(/\/staff\/doctor$/)
   await expect(page.getByRole('heading', { name: 'Next patient' })).toBeVisible()
-  await expect(page.getByText('3 patients waiting')).toBeVisible()
+  await expect(page.getByText(`${TARGETS[1].name} · 3 patients waiting`)).toBeVisible()
+  await expect(page.getByText('Arjun Nair · 55 · Male')).toBeVisible()
+  await expect(page.getByText('Appointment 10:30 am')).toBeVisible()
+  await expect(page.getByText('82%', { exact: true })).toBeVisible()
   await expect(page.getByText('My shoulder is swollen and I cannot lift my arm properly.')).toBeVisible()
   await expect(page.getByText('about 2 weeks')).toBeVisible()
   await expect(page.getByText('None ticked')).toBeVisible()
   await expect(page.getByText('Did it start after an injury or a fall?')).toBeVisible()
   await expect(page.getByText(NEXT.patient.confirmed_by)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Yes' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Yes' })).toHaveCount(0) // feedback once called in
   await expectTokenNotStored(page)
   await checkScreen(page, info, 'S09-doctor-card', 'staff')
 
+  await page.getByRole('button', { name: 'Call in' }).click()
+  expect(sent['/api/doctor/sessions/s-ortho/call-in']).toHaveLength(1)
+  await expect(page.getByRole('heading', { name: 'In your room since 10:31 am' })).toBeVisible()
+  await expect(page.getByText(`${TARGETS[1].name} · 2 patients waiting`)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Yes' })).toBeVisible()
+  await checkScreen(page, info, 'S09b-doctor-called-in', 'staff')
+
   await page.getByRole('button', { name: 'No', exact: true }).click()
   await expect(page.getByRole('radiogroup', { name: 'What was wrong?' })).toBeVisible()
-  await page.getByRole('button', { name: 'Save and show next patient' }).click()
+  await page.getByRole('button', { name: 'Save feedback' }).click()
   await expect(page.getByText('Please choose a reason.')).toBeVisible()
   await page.getByRole('radio', { name: 'Wrong clinic' }).click()
   const clinics = page.getByRole('radiogroup', { name: 'Which clinic was right?' })
   await expect(clinics.getByRole('radio')).toHaveCount(7) // the 8 targets minus the one it went to
-  await page.getByRole('button', { name: 'Save and show next patient' }).click()
+  await page.getByRole('button', { name: 'Save feedback' }).click()
   await expect(page.getByText('Please choose the right clinic.')).toBeVisible()
   await clinics.getByRole('radio', { name: 'Neurology (brain and nerves) - nerves and muscles' }).click()
   await page.getByLabel('Note (optional)').fill('Tingling in the fingers; nerve clinic')
   await expect(page.getByText("Please don't type patient names.")).toBeVisible()
   await checkScreen(page, info, 'S10-doctor-thumbs-down', 'staff')
-  await page.getByRole('button', { name: 'Save and show next patient' }).click()
+  await page.getByRole('button', { name: 'Save feedback' }).click()
   await expect(page.getByRole('status')).toHaveText('Thank you. Your feedback was saved.')
   expect(sent['/api/doctor/sessions/s-ortho/feedback']).toEqual([
     {
@@ -332,26 +451,45 @@ test('S09-S11 doctor: next-patient card, thumbs-down with reason and clinic', as
     },
   ])
   await checkScreen(page, info, 'S11-doctor-saved', 'staff')
+
+  // Seen: the next patient comes up (a follow-up that went to staff review).
+  await page.getByRole('button', { name: 'Seen – show next patient' }).click()
+  expect(sent['/api/doctor/sessions/s-ortho/seen']).toHaveLength(1)
+  await expect(page.getByText('Lakshmi Menon · 52 · Female')).toBeVisible()
+  await expect(page.getByText('Follow-up · Last visit 29 Nov 2026, Orthopaedics (bones and joints)')).toBeVisible()
+  await expect(page.getByText('Went to staff review (low confidence)')).toBeVisible()
+  await expect(page.getByText('Below 70%', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Call in' })).toBeVisible()
+  await checkScreen(page, info, 'S11b-doctor-next-follow-up', 'staff')
 })
 
 test('S12 doctor: "Should have been urgent" needs no clinic; thumbs-up saves in one tap', async ({ page }) => {
   const sent = await mockStaffApi(page)
   await demoSignIn(page, 'Doctor')
+  await page.getByRole('button', { name: 'Call in' }).click()
   await page.getByRole('button', { name: 'No', exact: true }).click()
   await page.getByRole('radio', { name: 'Should have been urgent or emergency' }).click()
   await expect(page.getByRole('radiogroup', { name: 'Which clinic was right?' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Save and show next patient' }).click()
+  await page.getByRole('button', { name: 'Save feedback' }).click()
   await expect(page.getByRole('status')).toBeVisible()
   expect(sent['/api/doctor/sessions/s-ortho/feedback']).toEqual([{ thumbs_up: false, reason_code: 'should_be_urgent' }])
+})
+
+test('S12b doctor: thumbs-up saves in one tap', async ({ page }) => {
+  const sent = await mockStaffApi(page)
+  await demoSignIn(page, 'Doctor')
+  await page.getByRole('button', { name: 'Call in' }).click()
   await page.getByRole('button', { name: 'Yes' }).click()
-  await expect.poll(() => sent['/api/doctor/sessions/s-ortho/feedback']?.length).toBe(2)
-  expect(sent['/api/doctor/sessions/s-ortho/feedback'][1]).toEqual({ thumbs_up: true })
+  await expect(page.getByRole('status')).toHaveText('Thank you. Your feedback was saved.')
+  expect(sent['/api/doctor/sessions/s-ortho/feedback']).toEqual([{ thumbs_up: true }])
 })
 
 test('S13 doctor with nobody waiting', async ({ page }, info) => {
-  await mockStaffApi(page, { next: { waiting: 0, patient: null, targets: TARGETS, reasons: REASONS } })
+  await mockStaffApi(page, {
+    next: { clinic: 'ORTHO', clinic_name: TARGETS[1].name, waiting: 0, patient: null, targets: TARGETS, reasons: REASONS },
+  })
   await demoSignIn(page, 'Doctor')
-  await expect(page.getByText('No patients waiting.', { exact: false })).toBeVisible()
+  await expect(page.getByText('No patients waiting in your clinic.', { exact: false })).toBeVisible()
   await checkScreen(page, info, 'S13-doctor-empty', 'staff')
 })
 

@@ -84,10 +84,17 @@ class TokenVerifier:
             )
         except jwt.PyJWTError as exc:
             raise TokenError(type(exc).__name__) from exc
-        role = (claims.get("app_metadata") or {}).get("role")
+        meta = claims.get("app_metadata") or {}
+        role = meta.get("role")
         if role not in ROLES:
             raise TokenError("no staff role")
-        return Actor(str(claims["sub"]), cast(Role, role), claims.get("email"))
+        clinic = meta.get("clinic")
+        return Actor(
+            str(claims["sub"]),
+            cast(Role, role),
+            claims.get("email"),
+            clinic=str(clinic) if isinstance(clinic, str) else None,
+        )
 
 
 def verifier_from_env() -> TokenVerifier | None:

@@ -38,7 +38,8 @@ def test_creates_missing_users_updates_existing_ones_and_sets_the_role() -> None
     ]
     writes = [(m, p, b) for m, p, b in seen if m != "GET"]
     assert writes[0][0] == "PUT" and writes[0][1] == "/auth/v1/admin/users/u-doc"
-    assert writes[0][2] == {"password": "pw-doc", "app_metadata": {"role": "doctor"},
+    assert writes[0][2] == {"password": "pw-doc",
+                            "app_metadata": {"role": "doctor", "clinic": "ORTHO"},
                             "email_confirm": True}  # fmt: skip
     assert writes[1][0] == "POST" and writes[1][2] is not None
     assert writes[1][2]["email"] == "frontdesk@demo-hospital.test"

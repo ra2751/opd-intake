@@ -29,6 +29,12 @@ pytestmark = [pytest.mark.integration]
 
 DESK = {"X-Actor-Id": "desk-1", "X-Actor-Role": "front_desk"}
 DOCTOR = {"X-Actor-Id": "dr-1", "X-Actor-Role": "doctor"}
+
+
+def doctor(clinic: str) -> dict[str, str]:
+    return DOCTOR | {"X-Actor-Clinic": clinic}
+
+
 MANAGER = {"X-Actor-Id": "mgr-1", "X-Actor-Role": "manager"}
 PATIENT_NAME = "Meera Testpatient"
 MADE: dict[str, list[str]] = {"sessions": [], "patients": []}
@@ -84,6 +90,9 @@ async def _make(
     ticked: str = "None of these",
     appointment: str = "booked",
     slot_offset_days: int = 1,
+    kiosk: str | None = None,
+    review: str | None = None,
+    follow_up: bool = False,
 ) -> dict[str, Any]:
     phone = f"+916{random.randrange(10**8, 10**9)}"
     [patient] = await _exec(
@@ -110,14 +119,24 @@ async def _make(
     [row] = await _exec(
         url,
         "INSERT INTO app.intake_sessions (patient_ref, status, suggested_target, confidence, "
-        "token_no, slot_id, doctor_card, is_test) VALUES (:p, :st, :t, 0.86, :tok, :slot, "
-        "CAST(:card AS jsonb), :test) RETURNING id",
+        "token_no, slot_id, doctor_card, is_test, kiosk_id, needs_review, review_reason) "
+        "VALUES (:p, :st, :t, :conf, :tok, :slot, CAST(:card AS jsonb), :test, :k, :nr, :rr) "
+        "RETURNING id",
         {"p": str(patient["id"]), "st": status, "t": target, "tok": token_no,
-         "slot": slot["id"] if slot else None, "test": is_test,
+         "slot": slot["id"] if slot else None, "test": is_test, "k": kiosk,
+         "conf": None if follow_up or (review or "").startswith("low") else 0.86,
+         "nr": review is not None, "rr": review,
          "card": json.dumps(_card(target, ticked)) if status == "booked" else None},
     )  # fmt: skip
     sid = str(row["id"])
     MADE["sessions"].append(sid)
+    if follow_up:
+        await _exec(
+            url,
+            "INSERT INTO app.intake_turns (session_id, n, question_id, question_text, answer) "
+            "VALUES (:s, 1, 'follow_up', 'Is this a follow-up for your visit?', 'yes')",
+            {"s": sid},
+        )
     if slot is not None:  # booked after the session began, as at the kiosk
         await _book(url, slot, str(patient["id"]), appointment)
     for rule in events:
@@ -218,7 +237,7 @@ def test_alerts_show_emergency_and_urgent_and_a_false_alarm_leaves_them(
     }
     assert mine[emergency["id"]]["level"] == "emergency"
     assert mine[unsure["id"]]["level"] == "urgent"
-    assert mine[unsure["id"]]["label"] == "Unsure on a danger sign"
+    assert mine[unsure["id"]]["label"] == "Patient wasn't sure about a danger sign – please check"
     event = mine[emergency["id"]]["event_id"]
     r = client.post(f"/api/staff/red-flag-events/{event}/false-alarm",
                     json={"reason": "Patient described an old episode"}, headers=DESK)  # fmt: skip
@@ -226,6 +245,61 @@ def test_alerts_show_emergency_and_urgent_and_a_false_alarm_leaves_them(
     alerts = client.get("/api/staff/queue", headers=DESK).json()["alerts"]
     assert all(a["event_id"] != event for a in alerts)
     assert _in_learning_queue(client, emergency["id"]) is not None  # the false alarm is queued
+
+
+def test_an_emergency_alert_says_who_and_where_then_acknowledge_and_resolve_are_audited(
+    client: httpx.Client, migrated_test_db: str
+) -> None:
+    s = _run(_make(migrated_test_db, "CARDIO", status="emergency", events=("RF-CARDIAC-02",),
+                   kiosk="kiosk-1"))  # fmt: skip
+    alerts = client.get("/api/staff/queue", headers=DESK).json()["alerts"]
+    [alert] = [a for a in alerts if a["session_id"] == s["id"]]
+    assert alert["patient"] == {"name": PATIENT_NAME, "age": 52, "sex": "female"}
+    assert alert["kiosk_location"] == "Main entrance kiosk, ground floor"
+    assert alert["acknowledged_at"] is None and alert["alerted_at"]
+    unacked = [a for a in alerts if a["level"] == "emergency" and not a["acknowledged_at"]]
+    assert alerts[: len(unacked)] == unacked  # unacknowledged emergencies stay on top
+    event = alert["event_id"]
+    base = f"/api/staff/red-flag-events/{event}"
+    assert client.post(f"{base}/resolve", headers=DESK).status_code == 409  # acknowledge first
+    r = client.post(f"{base}/acknowledge", headers=DESK)
+    assert r.status_code == 200 and r.json()["acknowledged_by"] == "desk-1 (front desk)"
+    assert client.post(f"{base}/acknowledge", headers=DESK).status_code == 409  # once only
+    [alert] = [a for a in client.get("/api/staff/queue", headers=DESK).json()["alerts"]
+               if a["event_id"] == event]  # fmt: skip
+    assert alert["acknowledged_by"] == "desk-1 (front desk)" and alert["acknowledged_at"]
+    assert client.post(f"{base}/resolve", headers=DOCTOR).status_code == 403
+    assert client.post(f"{base}/resolve", headers=DESK).status_code == 200
+    alerts = client.get("/api/staff/queue", headers=DESK).json()["alerts"]
+    assert all(a["event_id"] != event for a in alerts)  # resolved: off the active list
+    row = _row(client, s["id"])
+    assert row is not None and row["flags"][0]["resolved"] is True  # still on the patient's row
+    assert client.post(f"{base}/resolve", headers=DESK).status_code == 409
+    assert client.post("/api/staff/red-flag-events/999999999/acknowledge",
+                       headers=DESK).status_code == 404  # fmt: skip
+    [ack] = _audit(migrated_test_db, "alert_acknowledge", str(event))
+    [res] = _audit(migrated_test_db, "alert_resolve", str(event))
+    assert ack["before"] == {"acknowledged_at": None} and ack["role"] == "front_desk"
+    assert res["after"]["resolved_by"] == "desk-1 (front desk)"
+
+
+def test_queue_rows_carry_the_patient_complaint_follow_up_and_plain_review_notes(
+    client: httpx.Client, migrated_test_db: str
+) -> None:
+    unsure_reason = "priority: unsure on danger sign: the danger-sign checklist"
+    unsure = _run(_make(migrated_test_db, "GM", review=unsure_reason))
+    low = _run(_make(migrated_test_db, "GM", review="low confidence (top ORTHO 0.55)"))
+    follow = _run(_make(migrated_test_db, "ORTHO", follow_up=True))
+    row = _row(client, unsure["id"])
+    assert row is not None
+    assert row["patient"] == {"name": PATIENT_NAME, "age": 52, "sex": "female"}
+    assert row["complaint"] == "Knee pain on stairs" and row["follow_up"] is False
+    assert row["review_notes"] == ["Patient wasn't sure about a danger sign – please check"]
+    row = _row(client, low["id"])
+    assert row is not None and row["low_confidence"] is True
+    assert row["review_notes"] == ["AI was not sure (below 70%) – please confirm the clinic"]
+    row = _row(client, follow["id"])
+    assert row is not None and row["follow_up"] is True and row["confidence"] is None
 
 
 # ---- accept / override ----
@@ -359,21 +433,30 @@ def test_a_slot_booked_again_shows_the_new_session_not_an_old_test_one(
 # ---- doctor view ----
 
 
-def _next(client: httpx.Client, target: str) -> dict[str, Any]:
-    r = client.get(f"/api/doctor/next?target={target}", headers=DOCTOR)
+def _next(client: httpx.Client, clinic: str) -> dict[str, Any]:
+    r = client.get("/api/doctor/next", headers=doctor(clinic))
     assert r.status_code == 200
     body: dict[str, Any] = r.json()
     return body
 
 
-def test_doctor_sees_the_next_patient_card_and_moves_on_after_feedback(
+def test_doctor_sees_only_their_clinic_and_calls_in_then_marks_seen(
     client: httpx.Client, migrated_test_db: str
 ) -> None:
-    first = _run(_make(migrated_test_db, "NEURO_STROKE", ticked="I am not sure about one of these"))
-    second = _run(_make(migrated_test_db, "NEURO_STROKE"))
+    first = _run(_make(migrated_test_db, "NEURO_STROKE", ticked="I am not sure about one of these",
+                       review="low confidence (top NEURO_STROKE 0.52)"))  # fmt: skip
+    second = _run(_make(migrated_test_db, "NEURO_STROKE", follow_up=True))
+    elsewhere = _run(_make(migrated_test_db, "NEURO_EPILEPSY"))
+    me = doctor("NEURO_STROKE")
     body = _next(client, "NEURO_STROKE")
     card = body["patient"]
-    assert card["session_id"] == first["id"] and body["waiting"] >= 2
+    assert body["clinic"] == "NEURO_STROKE" and body["clinic_name"]
+    assert card["session_id"] == first["id"] and card["status"] == "waiting"
+    assert body["waiting"] == 2  # this clinic only
+    assert card["patient"] == {"name": PATIENT_NAME, "age": 52, "sex": "female"}
+    assert card["low_confidence"] is True and card["confidence"] is None
+    assert card["follow_up"] is False and card["last_visit"] is None
+    assert card["slot_start"] and card["feedback_given"] is False
     assert card["chief_complaint"] == "Knee pain on stairs" and card["duration"] == "2 weeks"
     assert card["danger_signs_ticked"] == ["I am not sure about one of these"]
     assert [a["question"] for a in card["answers"]] == [
@@ -382,11 +465,62 @@ def test_doctor_sees_the_next_patient_card_and_moves_on_after_feedback(
     ]  # as asked, without the checklist (shown on its own)
     assert card["clinic_name"] and card["confirmed_by"] == "Not yet confirmed by staff"
     assert len(body["reasons"]) == 5 and len(body["targets"]) == 8
+
+    # Seen before call-in, or another clinic's patient: refused.
+    assert client.post(f"/api/doctor/sessions/{first['id']}/seen", headers=me).status_code == 409
+    other = client.post(f"/api/doctor/sessions/{elsewhere['id']}/call-in", headers=me)
+    assert other.status_code == 403
+    r = client.post(f"/api/doctor/sessions/{first['id']}/call-in", headers=me)
+    assert r.status_code == 200 and r.json()["called_in_by"] == "dr-1 (doctor)"
+    body = _next(client, "NEURO_STROKE")
+    assert body["patient"]["session_id"] == first["id"]
+    assert body["patient"]["status"] == "called_in" and body["waiting"] == 1
+    busy = client.post(f"/api/doctor/sessions/{second['id']}/call-in", headers=me)
+    assert busy.status_code == 409 and first["token"] in busy.json()["detail"]  # one at a time
     up = client.post(f"/api/doctor/sessions/{first['id']}/feedback", json={"thumbs_up": True},
-                     headers=DOCTOR)  # fmt: skip
+                     headers=me)  # fmt: skip
     assert up.status_code == 201
-    assert _next(client, "NEURO_STROKE")["patient"]["session_id"] == second["id"]
+    assert _next(client, "NEURO_STROKE")["patient"]["feedback_given"] is True  # still in the room
+    done = client.post(f"/api/doctor/sessions/{first['id']}/seen", headers=me)
+    assert done.status_code == 200 and done.json()["consult_minutes"] >= 0
+    again = client.post(f"/api/doctor/sessions/{first['id']}/seen", headers=me)
+    assert again.status_code == 409  # already seen
+    nxt = _next(client, "NEURO_STROKE")
+    assert nxt["patient"]["session_id"] == second["id"] and nxt["patient"]["follow_up"] is True
+    assert nxt["waiting"] == 1
+    [called] = _audit(migrated_test_db, "doctor_call_in", first["id"])
+    [seen] = _audit(migrated_test_db, "doctor_seen", first["id"])
+    assert called["role"] == "doctor" and called["before"] == {"called_in_at": None}
+    assert seen["after"]["seen_by"] == "dr-1 (doctor)"
+    [appt] = _run(_exec(migrated_test_db, "SELECT status FROM his.appointments WHERE slot_id = :s",
+                        {"s": first["slot"]["id"]}))  # fmt: skip
+    assert appt["status"] == "completed"  # through the HIS adapter: arrived, then completed
+    assert _next(client, "NEURO_EPILEPSY")["patient"]["session_id"] == elsewhere["id"]
+
+
+def test_a_doctor_without_a_clinic_or_another_role_cannot_open_the_queue(
+    client: httpx.Client,
+) -> None:
+    r = client.get("/api/doctor/next", headers=DOCTOR)
+    assert r.status_code == 403 and "no clinic" in r.json()["detail"]
+    assert client.get("/api/doctor/next", headers=doctor("DERMA")).status_code == 403
     assert client.get("/api/doctor/next", headers=DESK).status_code == 403
+
+
+def test_follow_up_card_shows_the_last_visit(client: httpx.Client, migrated_test_db: str) -> None:
+    s = _run(_make(migrated_test_db, "NEURO_MOVEMENT", follow_up=True))
+    [slot] = _run(_exec(
+        migrated_test_db,
+        "INSERT INTO his.slots (practitioner_id, start_at, end_at) SELECT sl.practitioner_id, "
+        "now() - interval '9 days', now() - interval '9 days' + interval '10 minutes' "
+        "FROM his.slots sl WHERE sl.id = :s RETURNING id, start_at",
+        {"s": s["slot"]["id"]},
+    ))  # fmt: skip
+    _run(_book(migrated_test_db, slot, s["patient"], "completed"))
+    card = _next(client, "NEURO_MOVEMENT")["patient"]
+    assert card["session_id"] == s["id"] and card["follow_up"] is True
+    assert card["last_visit"]["clinic"] == "NEURO_MOVEMENT" and card["last_visit"]["clinic_name"]
+    assert card["last_visit"]["date"] == (ist_today() - timedelta(days=9)).isoformat()
 
 
 def test_doctor_thumbs_down_needs_a_reason_and_wrong_clinic_needs_the_right_one(
@@ -452,7 +586,9 @@ def test_signed_in_roles_open_their_own_screens_only(client: httpx.Client) -> No
 
     assert call("/api/staff/queue", "front_desk") == 200
     assert call("/api/staff/queue", "manager") == 200
-    assert call("/api/doctor/next", "doctor") == 200
+    assert call("/api/doctor/next", "doctor") == 403  # a doctor account with no clinic set
+    clinic = {"Authorization": f"Bearer {token('doctor', clinic='ORTHO')}"}
+    assert client.get("/api/doctor/next", headers=clinic).status_code == 200
     assert call("/api/manager/learning", "doctor") == 403  # a doctor cannot open manager pages
     assert call("/api/manager/noshow/high-risk", "doctor") == 403
     assert call("/api/staff/queue", "doctor") == 403

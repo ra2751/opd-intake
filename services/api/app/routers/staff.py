@@ -1,4 +1,5 @@
-"""Front-desk console (T12): live queue, alerts, accept/override, undo no-show.
+"""Front-desk console (T12): live queue, alerts (acknowledge -> resolve), accept/override, undo
+no-show.
 
 Roles: front_desk, manager, admin. Marking a red-flag alert as a false alarm is the T10b endpoint
 (app/routers/learning.py). Every write is audited (app.audit_log).
@@ -29,6 +30,7 @@ from app.llm.redaction import redact
 from app.questions.bank import load_bank
 from app.safety.rules import load_rules
 from app.staff import console
+from app.staff.kiosks import kiosk_locations
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
 Desk = Annotated[Actor, Depends(require_roles("front_desk", "manager", "admin"))]
@@ -66,10 +68,30 @@ async def queue(
     console polls this every 5 seconds."""
     target = day or console.ist_today()
     async with _engine(request).connect() as conn:
-        live = await console.live_queue(conn, RULES, NAMES, target)
+        live = await console.live_queue(conn, RULES, NAMES, target, kiosk_locations())
         live["no_shows"] = await console.no_shows(conn, NAMES, target)
     live["targets"] = [{"code": c, "name": n} for c, n in NAMES.items()]
     return live
+
+
+@router.post("/red-flag-events/{event_id}/acknowledge")
+async def acknowledge(request: Request, event_id: int, actor: Desk) -> dict[str, Any]:
+    """Staff on the way: records who and when on the alert (audited)."""
+    try:
+        async with _engine(request).begin() as conn:
+            return await console.acknowledge_alert(conn, event_id, actor)
+    except LearningError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/red-flag-events/{event_id}/resolve")
+async def resolve(request: Request, event_id: int, actor: Desk) -> dict[str, Any]:
+    """The patient has been taken care of: the alert leaves the active list (audited)."""
+    try:
+        async with _engine(request).begin() as conn:
+            return await console.resolve_alert(conn, event_id, actor)
+    except LearningError as exc:
+        raise _http(exc) from exc
 
 
 async def _rebook(his: HisClient, target: str, patient_id: str) -> dict[str, Any] | None:

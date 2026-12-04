@@ -43,6 +43,7 @@ def token(
     iss: str = ISSUER,
     aud: str = "authenticated",
     email: str = "doctor@demo-hospital.test",
+    clinic: str | None = None,
 ) -> str:
     claims: dict[str, Any] = {
         "sub": f"user-{role}",
@@ -51,7 +52,7 @@ def token(
         "aud": aud,
         "iss": iss,
         "exp": int(exp if exp is not None else time.time() + 3600),
-        "app_metadata": {"role": role} if role else {},
+        "app_metadata": ({"role": role} if role else {}) | ({"clinic": clinic} if clinic else {}),
     }
     return jwt.encode(claims, key, algorithm="ES256", headers={"kid": kid})
 
@@ -85,6 +86,11 @@ def test_a_valid_token_gives_the_role_from_app_metadata() -> None:
         "front_desk",
         "frontdesk@demo-hospital.test",
     )
+
+
+def test_a_doctor_token_carries_the_clinic_from_app_metadata() -> None:
+    assert verify(token("doctor", clinic="ORTHO")).clinic == "ORTHO"
+    assert verify(token("doctor")).clinic is None  # no clinic set: the doctor page refuses
 
 
 @pytest.mark.parametrize(

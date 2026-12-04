@@ -30,6 +30,8 @@ DEMO_EMAILS: Final[dict[Role, str]] = {
     "manager": f"manager@{DEMO_DOMAIN}",
     "admin": f"admin@{DEMO_DOMAIN}",
 }
+# The demo doctor's own clinic (app_metadata.clinic): the doctor page shows only this queue.
+DEMO_DOCTOR_CLINIC: Final[str] = "ORTHO"
 NOT_RIGHT: Final[str] = "That email or password is not right."
 UNAVAILABLE: Final[str] = "Sign-in is not available right now. Please try again shortly."
 
@@ -54,7 +56,7 @@ class DemoLogin(BaseModel):
 
 
 def _user(actor: Actor) -> dict[str, Any]:
-    return {"id": actor.id, "role": actor.role, "email": actor.email}
+    return {"id": actor.id, "role": actor.role, "email": actor.email, "clinic": actor.clinic}
 
 
 async def _sign_in(request: Request, email: str, password: str) -> dict[str, Any]:

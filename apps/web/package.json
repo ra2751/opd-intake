@@ -12,7 +12,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "e2e:screens": "playwright test --project=screens-kiosk --project=screens-laptop --project=screens-staff-laptop",
-    "e2e:walkthroughs": "E2E_API=1 playwright test --project=walkthroughs-kiosk --project=walkthroughs-laptop --project=walkthroughs-staff-laptop"
+    "e2e:walkthroughs": "E2E_API=1 playwright test --project=demo-day-staff-laptop --project=walkthroughs-kiosk --project=walkthroughs-laptop --project=walkthroughs-staff-laptop"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",

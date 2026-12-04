@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ApiError } from '@/api/client'
@@ -12,7 +12,9 @@ import { cn } from '@/lib/utils'
 import type { Alert, Clinic, NoShow, QueueItem } from './api'
 import { useAuth } from './auth'
 import { timeIST } from './format'
-import { Badge, Notice, PageTitle, RadioCards, ReasonField } from './ui'
+import { Badge, Notice, PageTitle, PatientLine, RadioCards, ReasonField } from './ui'
+
+const UNSURE_RULE = 'UNSURE-DANGER-SIGN'
 
 export const POLL_MS = 5_000
 const MIN_REASON = 3
@@ -42,6 +44,14 @@ export function Desk() {
       void queryClient.invalidateQueries({ queryKey: ['staff', 'queue'] })
     },
   })
+  const alertStep = useMutation({
+    mutationFn: ({ alert, step }: { alert: Alert; step: 'acknowledge' | 'resolve' }) =>
+      guard(() => (step === 'acknowledge' ? api!.acknowledge(alert.event_id) : api!.resolve(alert.event_id))),
+    onSuccess: (_r, { step }) => {
+      setSaved(step === 'acknowledge' ? t('desk.acknowledged') : t('desk.resolved'))
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'queue'] })
+    },
+  })
   const data = queue.data
   const updated = queue.dataUpdatedAt ? timeIST(new Date(queue.dataUpdatedAt).toISOString()) : ''
 
@@ -52,10 +62,16 @@ export function Desk() {
       </PageTitle>
       {queue.error ? <ErrorBanner message={errorText(queue.error, t('error.network'))} /> : null}
       {accept.error ? <ErrorBanner message={errorText(accept.error, t('error.generic'))} /> : null}
+      {alertStep.error ? <ErrorBanner message={errorText(alertStep.error, t('error.generic'))} /> : null}
       {saved ? <Notice>{saved}</Notice> : null}
       {data ? (
         <div className="flex flex-col gap-8">
-          <Alerts alerts={data.alerts} onFalseAlarm={(alert) => setAction({ kind: 'falseAlarm', alert })} />
+          <Alerts
+            alerts={data.alerts}
+            busy={alertStep.isPending}
+            onStep={(alert, step) => alertStep.mutate({ alert, step })}
+            onFalseAlarm={(alert) => setAction({ kind: 'falseAlarm', alert })}
+          />
           <Queue
             items={data.items}
             busy={accept.isPending}
@@ -85,7 +101,46 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.detail ? error.detail : fallback
 }
 
-function Alerts({ alerts, onFalseAlarm }: { alerts: Alert[]; onFalseAlarm: (a: Alert) => void }) {
+/** Re-renders every `ms` so elapsed times keep running. */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), ms)
+    return () => window.clearInterval(id)
+  }, [ms])
+  return now
+}
+
+/** How long since the alert: a running mm:ss clock while an emergency waits for staff, else
+ * whole minutes. */
+function Elapsed({ since, running }: { since: string; running: boolean }) {
+  const { t } = useTranslation()
+  const now = useNow(running ? 1_000 : 15_000)
+  const seconds = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000))
+  if (running) {
+    const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
+    const ss = String(seconds % 60).padStart(2, '0')
+    return (
+      <span className="text-lead font-bold text-danger tabular-nums">
+        {t('desk.waitingFor', { time: `${mm}:${ss}` })}
+      </span>
+    )
+  }
+  const minutes = Math.floor(seconds / 60)
+  return <span>{minutes < 1 ? t('desk.justNow') : t('desk.minutesAgo', { count: minutes })}</span>
+}
+
+function Alerts({
+  alerts,
+  busy,
+  onStep,
+  onFalseAlarm,
+}: {
+  alerts: Alert[]
+  busy: boolean
+  onStep: (a: Alert, step: 'acknowledge' | 'resolve') => void
+  onFalseAlarm: (a: Alert) => void
+}) {
   const { t } = useTranslation()
   return (
     <section aria-labelledby="alerts-title">
@@ -98,6 +153,7 @@ function Alerts({ alerts, onFalseAlarm }: { alerts: Alert[]; onFalseAlarm: (a: A
         <ul className="flex flex-col gap-2">
           {alerts.map((a) => {
             const emergency = a.level === 'emergency'
+            const waiting = !a.acknowledged_at
             return (
               <li
                 key={a.event_id}
@@ -117,14 +173,41 @@ function Alerts({ alerts, onFalseAlarm }: { alerts: Alert[]; onFalseAlarm: (a: A
                     </Badge>{' '}
                     {a.label}
                   </p>
-                  <p className="text-base text-ink">
-                    {a.token_no ? t('desk.token', { token: a.token_no }) : t('desk.atKiosk')} ·{' '}
-                    {timeIST(a.alerted_at)}
+                  <p className="text-body">
+                    <PatientLine patient={a.patient} />
+                    {a.patient ? ' · ' : ''}
+                    {a.token_no
+                      ? t('desk.token', { token: a.token_no })
+                      : emergency
+                        ? t('desk.emergencyNoBooking')
+                        : t('desk.atKiosk')}
                   </p>
+                  <p className="text-base text-ink">
+                    {a.kiosk_location ? t('desk.where', { place: a.kiosk_location }) : t('desk.whereUnknown')}
+                  </p>
+                  {a.acknowledged_at ? (
+                    <p className="text-base font-semibold text-ink">
+                      {t('desk.acknowledgedBy', { who: a.acknowledged_by ?? '', time: timeIST(a.acknowledged_at) })}
+                    </p>
+                  ) : null}
                 </div>
-                <Button variant="quiet" size="md" onClick={() => onFalseAlarm(a)}>
-                  {t('desk.markFalseAlarm')}
-                </Button>
+                <div className="flex flex-col items-end gap-2">
+                  <Elapsed since={a.alerted_at} running={emergency && waiting} />
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {waiting ? (
+                      <Button size="md" disabled={busy} onClick={() => onStep(a, 'acknowledge')}>
+                        {t('desk.acknowledge')}
+                      </Button>
+                    ) : (
+                      <Button size="md" disabled={busy} onClick={() => onStep(a, 'resolve')}>
+                        {t('desk.resolve')}
+                      </Button>
+                    )}
+                    <Button variant="quiet" size="md" onClick={() => onFalseAlarm(a)}>
+                      {t('desk.markFalseAlarm')}
+                    </Button>
+                  </div>
+                </div>
               </li>
             )
           })}
@@ -159,7 +242,7 @@ function Queue({
           <table className="w-full text-left text-base">
             <thead className="border-b-2 border-line bg-canvas">
               <tr>
-                {[cols.token, cols.time, cols.suggested, cols.confidence, cols.flags, cols.decision].map(
+                {[cols.token, cols.patient, cols.time, cols.suggested, cols.confidence, cols.flags, cols.decision].map(
                   (c) => (
                     <th key={c} scope="col" className="px-3 py-2 font-semibold">
                       {c}
@@ -193,33 +276,53 @@ function Row({
 }) {
   const { t } = useTranslation()
   const emergency = item.status === 'emergency'
-  const lowConfidence = item.confidence === null && item.needs_review
+  const confidence =
+    item.confidence !== null
+      ? `${Math.round(item.confidence * 100)}%`
+      : item.low_confidence
+        ? t('desk.lowConfidence')
+        : item.follow_up
+          ? t('desk.followUp')
+          : t('desk.notScored')
+  // The "not sure on a danger sign" flag is already a plain review note below.
+  const flags = item.flags.filter((f) => f.rule_id !== UNSURE_RULE || f.false_alarm)
   return (
     <tr className="border-b border-line align-top last:border-b-0">
-      <th scope="row" className="px-3 py-3 text-body font-bold whitespace-nowrap">
-        {item.token_no ?? t('desk.noToken')}
+      <th scope="row" className={cn('px-3 py-3 text-body font-bold', item.token_no ? 'whitespace-nowrap' : 'w-32')}>
+        {item.token_no ?? (emergency ? t('desk.emergencyNoBooking') : t('desk.noToken'))}
       </th>
+      <td className="min-w-52 px-3 py-3">
+        <p>
+          <PatientLine patient={item.patient} />
+        </p>
+        {item.complaint ? <p className="text-sm text-ink-muted">{item.complaint}</p> : null}
+      </td>
       <td className="px-3 py-3 whitespace-nowrap">{timeIST(item.created_at)}</td>
       <td className="px-3 py-3">
         {emergency ? <Badge tone="danger">{t('desk.emergencyRow')}</Badge> : item.suggested_name}
       </td>
       <td className="px-3 py-3 whitespace-nowrap">
-        {item.confidence !== null
-          ? `${Math.round(item.confidence * 100)}%`
-          : lowConfidence
-            ? t('desk.lowConfidence')
-            : '–'}
+        {item.follow_up && item.confidence === null ? <Badge tone="neutral">{confidence}</Badge> : confidence}
       </td>
       <td className="px-3 py-3">
         <div className="flex max-w-xs flex-wrap gap-1">
-          {item.flags.map((f) => (
-            <Badge key={f.event_id} tone={f.false_alarm ? 'neutral' : f.level === 'emergency' ? 'danger' : 'notice'}>
+          {flags.map((f) => (
+            <Badge
+              key={f.event_id}
+              tone={f.false_alarm || f.resolved ? 'neutral' : f.level === 'emergency' ? 'danger' : 'notice'}
+            >
               {f.false_alarm ? `${t('desk.falseAlarm')}: ${f.label}` : f.label}
             </Badge>
           ))}
           {item.needs_review ? <Badge tone="notice">{t('desk.needsReview')}</Badge> : null}
         </div>
-        {item.review_reason ? <p className="mt-1 text-sm text-ink-muted">{item.review_reason}</p> : null}
+        {item.review_notes.length ? (
+          <ul className="mt-1 max-w-xs text-sm text-ink">
+            {item.review_notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        ) : null}
       </td>
       <td className="px-3 py-3">
         {item.decision === 'accepted' ? (

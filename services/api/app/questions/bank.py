@@ -6,7 +6,8 @@ never scanned for red flags.
 
 v4 (T9) adds complaint groups (how a nurse thinks: back pain, headache, fits...), phases (1 easy
 opening, 2 describe the problem, 3 deciding question, or "safety": a danger sign that is always on
-the checklist), "needs" filters and urgent questions. NOT CLINICALLY VALIDATED.
+the checklist), "needs" filters and urgent questions. v5 (T12) adds "body_part": a question about
+one body part is offered only when the patient names it. NOT CLINICALLY VALIDATED.
 """
 
 from __future__ import annotations
@@ -56,6 +57,9 @@ class Question(BaseModel):
     phase: Phase = 3
     groups: list[str] = Field(default_factory=list)
     needs: list[str] = Field(default_factory=list)  # offered only if patient words mention one
+    # A case-insensitive regex: offered only if the patient's words name this body part (on top
+    # of `needs`), so a shoulder question is never asked about an elbow (v5).
+    body_part: str | None = None
     urgent: bool = False  # a Yes gives staff a priority tag (no emergency screen)
     fact: str | None = None  # the complaint fact that answers it (app/agent/facts.py)
     label: str | None = Field(default=None, max_length=120)  # checklist wording (safety only)
@@ -87,6 +91,13 @@ class Question(BaseModel):
             raise ValueError(f"{self.id}: a red-flag question needs Yes and No options")
         if self.is_safety != (self.red_flag_id is not None):
             raise ValueError(f"{self.id}: safety questions, and only they, carry a red_flag_id")
+        if self.body_part is not None:
+            try:
+                re.compile(self.body_part)
+            except re.error as exc:
+                raise ValueError(f"{self.id}: body_part is not a valid regex: {exc}") from exc
+            if self.is_safety:
+                raise ValueError(f"{self.id}: a safety question is asked of everyone it fits")
         if self.is_safety and self.answered_by is not None:
             raise ValueError(f"{self.id}: a safety question is never marked already answered")
         if self.fact is not None and self.fact not in FACT_KINDS:

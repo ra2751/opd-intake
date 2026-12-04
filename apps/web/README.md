@@ -9,7 +9,8 @@ under `/staff` (T12: sign-in, front desk, doctor).
 npm install
 # terminal 1: the real intake API + simulated HIS on :8000, with a free scripted AI stand-in
 cd ../../services/api && uv run python -m app.devserver
-#   add --local-sign-in to try the staff pages before the Supabase demo accounts exist
+#   add --local-sign-in to try the staff pages before the Supabase demo accounts exist, and
+#   --demo-day (or run `make demo-day` first) for a realistic morning of 21 patients
 # terminal 2: the kiosk on http://localhost:5173 (calls to /api go to :8000)
 npm run dev
 ```
@@ -28,10 +29,13 @@ npm run build
 npm run e2e:screens      # every screen at 1080x1920 and 1366x768, mocked API: axe WCAG 2.2 AA,
                          # touch targets >= 48 px, no sideways scrolling (runs in CI)
                          # plus every staff screen per role at 1366x768 (e2e/staff.spec.ts)
-npm run e2e:walkthroughs # against the local API (local only). Kiosk: normal, emergency,
+npm run e2e:walkthroughs # against the local API on a fresh demo morning (local only;
+                         # API_PORT=8001 if :8000 is busy). First every staff screen per role on
+                         # the demo data (e2e/demo-day.spec.ts). Kiosk: normal, emergency,
                          # follow-up (confirm + "Anything new?"), consent declined, "Not sure".
-                         # Staff: override -> learning queue, doctor thumbs-down -> learning
-                         # queue (high priority), undo no-show
+                         # Staff: override -> learning queue; doctor call in -> thumbs-down
+                         # (high priority) -> seen -> next; emergency acknowledge -> resolve;
+                         # undo no-show
 ```
 
 Screenshots and accessibility results go to `e2e-output/` (not committed). The devserver and
@@ -63,8 +67,15 @@ after `make test` (it seeds the demo patients when it starts).
   it is dropped on sign-out, at expiry, and on any 401.
 - `src/staff/Login.tsx`: email and password, plus "Demo: sign in as…" buttons only when the API
   says demo mode is on (`DEMO_MODE=true`, never in production). Passwords stay on the server.
-- `src/staff/Desk.tsx`: alerts (emergency red, urgent amber, "Mark false alarm"), today's queue
-  (polled every 5 s) with Accept / Change clinic, and missed appointments with "Undo no-show".
+- `src/staff/Desk.tsx`: alerts (emergency red, urgent amber) with the patient, age/sex, kiosk
+  location and time since the alert (a running clock while an emergency waits), "Acknowledge (staff
+  on the way)" -> "Resolved", and "Mark false alarm"; today's queue (polled every 5 s) with patient,
+  complaint, plain-English review notes and Accept / Change clinic; missed appointments with "Undo
+  no-show".
   Every action asks for a reason with the hint "Please don't type patient names."
-- `src/staff/Doctor.tsx`: the next-patient card and "Right clinic?" with thumb icons and the
-  words Yes / No (no emoji). No asks for one reason; "Wrong clinic" also asks for the right one.
+- `src/staff/Doctor.tsx`: the doctor's own clinic queue: the next patient's card (name, age, sex,
+  appointment time, AI confidence, follow-up and staff-review badges), "Call in" -> "Seen – show next
+  patient", and once called in "Right clinic?" with thumb icons and the words Yes / No (no emoji).
+  No asks for one reason; "Wrong clinic" also asks for the right one.
+- The kiosk sends its id (`?kiosk=kiosk-2` on its start URL, or `VITE_KIOSK_ID`; default
+  `kiosk-1`) so an emergency alert says where the patient is.

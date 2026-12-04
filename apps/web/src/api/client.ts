@@ -89,10 +89,19 @@ function post<T>(path: string, body: unknown, session?: Session): Promise<T> {
   return request<T>('POST', path, body, sessionHeader(session))
 }
 
+/** Which kiosk this is, so staff know where to go if an alert fires: `?kiosk=` on the kiosk's
+ * start URL, else VITE_KIOSK_ID, else kiosk-1. Not patient data. */
+export function kioskId(): string {
+  const fromUrl = new URLSearchParams(window.location.search).get('kiosk')
+  const id = (fromUrl ?? (import.meta.env.VITE_KIOSK_ID as string | undefined) ?? 'kiosk-1').toLowerCase()
+  return /^[a-z0-9-]{1,32}$/.test(id) ? id : 'kiosk-1'
+}
+
 const base = (s: Session) => `/api/intake/sessions/${encodeURIComponent(s.id)}`
 
 export const api = {
-  checkIn: (body: CheckInRequest) => post<CheckInResponse>('/api/intake/sessions', body),
+  checkIn: (body: CheckInRequest) =>
+    request<CheckInResponse>('POST', '/api/intake/sessions', body, { 'X-Kiosk-Id': kioskId() }),
   consent: (s: Session, body: ConsentRequest) =>
     post<ConsentResponse>(`${base(s)}/consent`, body, s),
   complaint: (s: Session, body: ComplaintRequest) =>

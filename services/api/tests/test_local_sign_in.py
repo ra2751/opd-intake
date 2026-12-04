@@ -43,6 +43,7 @@ def test_demo_buttons_sign_in_with_the_right_role(local: LocalSignIn) -> None:
     assert signed["user"]["email"] == "doctor@demo-hospital.test"
     me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {signed['access_token']}"})
     assert me.json()["role"] == "doctor"
+    assert me.json()["clinic"] == "ORTHO"  # the demo doctor's own clinic queue
 
 
 def test_a_wrong_password_or_unknown_email_is_refused(local: LocalSignIn) -> None:

@@ -8,6 +8,7 @@ export interface StaffUser {
   id: string
   role: Role
   email: string | null
+  clinic?: string | null
 }
 
 export interface SignIn {
@@ -32,12 +33,23 @@ export interface Flag {
   level: 'emergency' | 'urgent'
   label: string
   false_alarm: boolean
+  resolved: boolean
+}
+
+export interface PatientInfo {
+  name: string
+  age: number | null
+  sex: 'female' | 'male' | 'other' | null
 }
 
 export interface Alert extends Flag {
   session_id: string
   token_no: string | null
+  patient: PatientInfo | null
+  kiosk_location: string | null
   alerted_at: string
+  acknowledged_at: string | null
+  acknowledged_by: string | null
 }
 
 export interface QueueItem {
@@ -45,9 +57,13 @@ export interface QueueItem {
   created_at: string
   status: 'awaiting_confirmation' | 'booked' | 'emergency'
   token_no: string | null
+  patient: PatientInfo | null
+  complaint: string | null
+  follow_up: boolean
   suggested_target: string | null
   suggested_name: string | null
   confidence: number | null
+  low_confidence: boolean
   final_target: string | null
   final_name: string | null
   decision: 'accepted' | 'overridden' | null
@@ -55,6 +71,7 @@ export interface QueueItem {
   override_reason: string | null
   needs_review: boolean
   review_reason: string | null
+  review_notes: string[]
   slot: { start: string | null; practitioner_name: string | null } | null
   appointment: { id: string; status: string } | null
   flags: Flag[]
@@ -81,6 +98,14 @@ export interface QueueResponse {
 export interface DoctorCard {
   session_id: string
   token_no: string | null
+  patient: PatientInfo | null
+  status: 'waiting' | 'called_in'
+  called_in_at: string | null
+  confidence: number | null
+  low_confidence: boolean
+  follow_up: boolean
+  last_visit: { date: string; clinic: string; clinic_name: string } | null
+  feedback_given: boolean
   slot_start: string | null
   practitioner_name: string | null
   clinic: string
@@ -101,6 +126,8 @@ export type ReasonCode =
   | 'other'
 
 export interface NextPatient {
+  clinic: string
+  clinic_name: string
   waiting: number
   patient: DoctorCard | null
   targets: Clinic[]
@@ -129,6 +156,10 @@ export function staffApi(token: string) {
       request<unknown>('POST', `/api/staff/sessions/${encodeURIComponent(sessionId)}/decision`, body, h),
     falseAlarm: (eventId: number, reason: string) =>
       request<unknown>('POST', `/api/staff/red-flag-events/${eventId}/false-alarm`, { reason }, h),
+    acknowledge: (eventId: number) =>
+      request<unknown>('POST', `/api/staff/red-flag-events/${eventId}/acknowledge`, undefined, h),
+    resolve: (eventId: number) =>
+      request<unknown>('POST', `/api/staff/red-flag-events/${eventId}/resolve`, undefined, h),
     undoNoShow: (appointmentId: string, reason: string) =>
       request<unknown>(
         'POST',
@@ -137,6 +168,10 @@ export function staffApi(token: string) {
         h,
       ),
     nextPatient: () => request<NextPatient>('GET', '/api/doctor/next', undefined, h),
+    callIn: (sessionId: string) =>
+      request<unknown>('POST', `/api/doctor/sessions/${encodeURIComponent(sessionId)}/call-in`, undefined, h),
+    seen: (sessionId: string) =>
+      request<unknown>('POST', `/api/doctor/sessions/${encodeURIComponent(sessionId)}/seen`, undefined, h),
     feedback: (sessionId: string, body: Feedback) =>
       request<unknown>('POST', `/api/doctor/sessions/${encodeURIComponent(sessionId)}/feedback`, body, h),
   }

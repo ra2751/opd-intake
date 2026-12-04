@@ -638,7 +638,10 @@ def build_graph(
 
     async def fixed_next(state: IntakeState) -> Command[Literal["await_answer", "fixed_summary"]]:
         remaining = fixed_questions(
-            bank, state.get("body_area", "general"), _asked(state, safety_ids)
+            bank,
+            state.get("body_area", "general"),
+            _asked(state, safety_ids),
+            " ".join(_patient_word_sources(state)),
         )
         if remaining and state.get("questions_asked", 0) < MAX_QUESTIONS:
             return ask(remaining[0], "fixed", state)
