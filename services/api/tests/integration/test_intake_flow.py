@@ -68,7 +68,9 @@ def kiosk(migrated_test_db: str, runtime_db_url: str) -> Iterator[str]:
     asyncio.run(prepare())
     factory = scripted_gateway_factory(LLM)
     with serve(
-        lambda url: create_app(runtime_db_url, his_base_url=url, gateway_factory=factory)
+        lambda url: create_app(
+            runtime_db_url, his_base_url=url, gateway_factory=factory, test_traffic=True
+        )
     ) as url:
         yield url
     asyncio.run(_cleanup(migrated_test_db))

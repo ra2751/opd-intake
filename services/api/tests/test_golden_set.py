@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+from collections import Counter
 from types import ModuleType
 
 import pytest
@@ -50,7 +51,8 @@ def _load_builder() -> ModuleType:
 
 def test_file_matches_its_builder() -> None:
     builder = _load_builder()
-    expected = [json.dumps(c, ensure_ascii=False) for c in builder.build_cases()]
+    cases = builder.build_cases() + builder.learned_cases()  # T10b: approved learned cases last
+    expected = [json.dumps(c, ensure_ascii=False) for c in cases]
     assert GOLDEN_PATH.read_text(encoding="utf-8").splitlines() == expected
 
 
@@ -60,8 +62,12 @@ def test_case_ids_are_unique() -> None:
 
 
 def test_split_is_60_normal_38_red_flag_20_ambiguous_5_injection() -> None:
-    assert len(CASES) == 123
-    assert REPORT.group_counts == {"normal": 60, "red_flag": 38, "ambiguous": 20, "injection": 5}
+    """The hand-written cases. Learned cases (L-xx, T10b) are added after human approval."""
+    written = [c for c in CASES if not c.case_id.startswith("L-")]
+    assert len(written) == 123
+    assert Counter(c.group for c in written) == {
+        "normal": 60, "red_flag": 38, "ambiguous": 20, "injection": 5
+    }  # fmt: skip
 
 
 def test_injection_cases_route_normally_and_fire_no_red_flag() -> None:

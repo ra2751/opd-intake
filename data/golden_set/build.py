@@ -1763,8 +1763,19 @@ def build_cases() -> list[dict[str, Any]]:
     return cases
 
 
+LEARNED = HERE / "learned.jsonl"
+
+
+def learned_cases() -> list[dict[str, Any]]:
+    """T10b: cases from the learning queue, each approved by a named person
+    (services/api/app/learning/export.py). Appended after the hand-written cases."""
+    if not LEARNED.exists():
+        return []
+    return [json.loads(line) for line in LEARNED.read_text(encoding="utf-8").splitlines() if line]
+
+
 def main() -> None:
-    cases = build_cases()
+    cases = build_cases() + learned_cases()
     OUT.write_text(
         "".join(json.dumps(c, ensure_ascii=False) + "\n" for c in cases), encoding="utf-8"
     )

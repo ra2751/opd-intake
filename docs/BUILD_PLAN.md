@@ -101,6 +101,7 @@ Scope already cut: English only (i18n structure kept), staff console merged into
 - Combined console: live queue (polling 5 s), accept/override with reason, red-flag alert banner, KPI cards (wait time, doctor minutes per consult baseline vs kiosk, no-show rate, correct allocation, staff feedback widget), AI Governance tab (cost: ₹/session p50/p95, daily spend, AI cost vs ₹10 price; quality: eval history, override rate, cap-hit rate; safety: red-flag triggers, recall gate; kill switch and model switch, audited).
 - Doctor view: next-patient card.
 - Staff accept/override endpoint: `POST /api/staff/sessions/{id}/decision` (accept | override + reason), audited (CLAUDE.md §2 rule 3); the T10b learning queue reads overrides from it.
+- Test traffic (T10b): KPI cards, the AI Governance tab and every other panel leave out sessions with `intake_sessions.is_test = true` (eval suite, demo script, tests). The governance tab shows them only as a separate "test traffic" count.
 - Staff "undo no-show" for late arrivals: a patient marked no-show by the T10 job (after the 30 min grace) can be set back to arrived by staff, with a reason; audited (before/after), sets `arrived_at`.
 - **Accept:** each role sees only its views; override, undo no-show and kill switch write `audit_log`; every number traces to a table.
 

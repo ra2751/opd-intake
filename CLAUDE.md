@@ -89,7 +89,7 @@ Also: `patients.distance_band` (near | mid | far; no-show model feature) and `ap
 T10: `appointments.arrived_at` (set at check-in), `noshow_risk`, `noshow_model_version`, `noshow_reasons` (top reasons, high-risk flag, method), `noshow_scored_at`. The score is used only to add reminders, never to deny care; no overbooking. `app.noshow_models` keeps every trained model with metrics and gate result; only a model that passed the release gate can be active (else the simple rules `rules-v1`). See `docs/model_card_noshow.md`.
 
 Schema `app`:
-- `intake_sessions` (id, patient_ref, consent_at, status, suggested_target, confidence, top2, final_target, decided_by, override_reason, token_no, slot_id)
+- `intake_sessions` (id, patient_ref, consent_at, status, suggested_target, confidence, top2, final_target, decided_by, override_reason, token_no, slot_id, is_test). `is_test` (T10b) marks eval, demo and test sessions (`create_app(test_traffic=True)`; the kiosk cannot set it). The learning queue, KPIs and governance panels leave them out; the governance tab shows only a separate "test traffic" count
 - `intake_turns` (session_id, n, question_id, question_text, answer)
 - `red_flag_events` (session_id, rule_id, matched_text, alerted_at)
 - `ai_session_metrics` (session_id, model, llm_calls, tokens_in, tokens_out, cost_inr, latency_ms_max, questions_asked, cap_hit, fallback_used, prompt_version, rules_version)
@@ -112,6 +112,7 @@ Staff/doctor/manager (Supabase JWT + role):
 - `GET /api/doctor/next`
 - `GET /api/manager/kpis`, `GET /api/governance/metrics`
 - `GET /api/manager/noshow/high-risk?date=` (default tomorrow: high-risk appointments, top-3 reasons, reminder suggestion), `POST /api/manager/noshow/score?date=` (T10; manager, admin)
+- Learning loop (T10b, `docs/system_card.md`): `POST /api/doctor/sessions/{id}/feedback` (doctor: right clinic up/down + reason), `POST /api/staff/red-flag-events/{id}/false-alarm` (front_desk, doctor, manager), `GET /api/learning/queue`, `POST /api/learning/queue/{id}/review` (manager, doctor, admin: correct clinic + note, pending -> reviewed), `GET /api/manager/learning` (manager, admin: override rate by week, top override reasons, queue size by reason). All writes audited. The AI never changes itself: reviewed cases become golden cases only after a named approval (`python -m app.learning.export`, then `... approve`), and every change passes the eval gate before release
 - Until T12, staff endpoints refuse access (401) unless development headers are on (`create_app(dev_auth=True)` in tests, `AUTH_DEV_HEADERS=true` locally, refused for Supabase): `X-Actor-Id` and `X-Actor-Role` (`app/auth/roles.py`)
 - `POST /api/admin/kill-switch`, `POST /api/admin/model` (admin only, audited)
 
@@ -193,6 +194,8 @@ make eval-real
 make noshow-train
 make noshow-score
 make mark-no-shows
+# learning loop (T10b): export reviewed cases as candidates; approve needs a named person
+make learning-export
 # frontend
 cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck
 ```

@@ -560,6 +560,7 @@ async def run_demo(real: bool) -> int:
                         runtime,
                         his_base_url=url,
                         gateway_factory=scripted_gateway_factory(scripted),
+                        test_traffic=True,
                     )
                 )
             )
@@ -568,7 +569,10 @@ async def run_demo(real: bool) -> int:
                 r_url = stack.enter_context(
                     serve(
                         lambda url: create_app(
-                            runtime, his_base_url=url, gateway_factory=real_gateway_factory
+                            runtime,
+                            his_base_url=url,
+                            gateway_factory=real_gateway_factory,
+                            test_traffic=True,
                         )
                     )
                 )

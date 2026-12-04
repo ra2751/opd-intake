@@ -7,3 +7,5 @@ node_modules/
 dist/
 .DS_Store
 
+# T10b: candidate golden cases (not approved; hold session text)
+data/golden_set/candidates/

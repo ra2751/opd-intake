@@ -52,6 +52,7 @@ async def intake_runtime(
     raw_url: str,
     his_base_url: str,
     gateway_factory: GatewayFactory = default_gateway,
+    test_traffic: bool = False,
 ) -> AsyncIterator[IntakeService]:
     pool: AsyncConnectionPool[AsyncConnection[dict[str, Any]]] = AsyncConnectionPool(
         libpq_conninfo(raw_url),
@@ -68,7 +69,7 @@ async def intake_runtime(
     await pool.open()
     try:
         deps = AgentDeps(
-            store=IntakeStore(engine),
+            store=IntakeStore(engine, test_traffic),
             bank=load_bank(),
             rules=load_rules(),
             gateway=gateway_factory(engine),

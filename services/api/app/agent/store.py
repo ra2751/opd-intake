@@ -11,18 +11,21 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 class IntakeStore:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, test_traffic: bool = False) -> None:
         self._engine = engine
+        # Sessions from the eval suite, demo script and tests: left out of the learning queue,
+        # KPIs and governance panels (T10b). Set in code only, never by the kiosk API.
+        self._test_traffic = test_traffic
 
     async def create_session(self, patient_id: str, token_hash: str) -> UUID:
         async with self._engine.begin() as conn:
             value = (
                 await conn.execute(
                     text(
-                        "INSERT INTO app.intake_sessions (patient_ref, status, kiosk_token_hash) "
-                        "VALUES (:p, 'started', :h) RETURNING id"
+                        "INSERT INTO app.intake_sessions (patient_ref, status, kiosk_token_hash, "
+                        "is_test) VALUES (:p, 'started', :h, :t) RETURNING id"
                     ),
-                    {"p": patient_id, "h": token_hash},
+                    {"p": patient_id, "h": token_hash, "t": self._test_traffic},
                 )
             ).scalar_one()
         return UUID(str(value))

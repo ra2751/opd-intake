@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from sklearn.linear_model import LogisticRegression
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.config import REPO_ROOT
 from app.db.session import make_engine
@@ -288,6 +289,63 @@ def report_markdown(r: TrainResult, activated: bool, active_before: str | None) 
 # ---- command ----
 
 
+async def train_and_register(
+    conn: AsyncConnection,
+    history: Sequence[AppointmentRow],
+    as_of: date,
+    test_days: int = DEFAULT_TEST_DAYS,
+    activate: bool = True,
+    actor_id: str = "noshow_train",
+) -> tuple[TrainResult, bool, str | None]:
+    """Train, save with metrics and gate result, and switch in only if the gate passed.
+    Returns (result, activated, version active before)."""
+    result = train(history, as_of, test_days)
+    await store.insert_model(
+        conn,
+        version=result.model.version,
+        data_cutoff=as_of,
+        train_rows=result.train_rows,
+        test_rows=result.test_rows,
+        params=result.model.to_params(),
+        metrics={
+            "evaluation": result.evaluation.to_json(),
+            "fairness": result.fairness,
+            "test_start": result.test_start.isoformat(),
+            "rules_auc": result.rules_auc,
+            "rules_fairness": result.rules_fairness,
+        },
+        gate=result.gate.to_json(),
+        passed=result.gate.passed,
+    )
+    await store.audit(
+        conn,
+        actor_id,
+        "noshow_model_trained",
+        result.model.version,
+        None,
+        {
+            "version": result.model.version,
+            "passed_gate": result.gate.passed,
+            "auc": result.evaluation.auc,
+            "ece": result.evaluation.ece,
+        },
+    )
+    active_before = await store.active_version(conn)
+    activated = False
+    if activate and result.gate.passed:
+        activated = await store.activate(conn, result.model.version, actor_id)
+    elif not result.gate.passed:
+        await store.audit(
+            conn,
+            actor_id,
+            "noshow_model_rejected",
+            result.model.version,
+            None,
+            {"version": result.model.version, "kept": active_before or "rules-v1"},
+        )
+    return result, activated, active_before
+
+
 async def run(
     database_url: str,
     as_of: date,
@@ -301,50 +359,9 @@ async def run(
     try:
         async with engine.begin() as conn:
             history = await store.load_history(conn, as_of)
-            result = train(history, as_of, test_days)
-            await store.insert_model(
-                conn,
-                version=result.model.version,
-                data_cutoff=as_of,
-                train_rows=result.train_rows,
-                test_rows=result.test_rows,
-                params=result.model.to_params(),
-                metrics={
-                    "evaluation": result.evaluation.to_json(),
-                    "fairness": result.fairness,
-                    "test_start": result.test_start.isoformat(),
-                    "rules_auc": result.rules_auc,
-                    "rules_fairness": result.rules_fairness,
-                },
-                gate=result.gate.to_json(),
-                passed=result.gate.passed,
+            result, activated, active_before = await train_and_register(
+                conn, history, as_of, test_days, activate, actor_id
             )
-            await store.audit(
-                conn,
-                actor_id,
-                "noshow_model_trained",
-                result.model.version,
-                None,
-                {
-                    "version": result.model.version,
-                    "passed_gate": result.gate.passed,
-                    "auc": result.evaluation.auc,
-                    "ece": result.evaluation.ece,
-                },
-            )
-            active_before = await store.active_version(conn)
-            activated = False
-            if activate and result.gate.passed:
-                activated = await store.activate(conn, result.model.version, actor_id)
-            elif not result.gate.passed:
-                await store.audit(
-                    conn,
-                    actor_id,
-                    "noshow_model_rejected",
-                    result.model.version,
-                    None,
-                    {"version": result.model.version, "kept": active_before or "rules-v1"},
-                )
     finally:
         await engine.dispose()
     if report_dir is not None:

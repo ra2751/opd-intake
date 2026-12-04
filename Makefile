@@ -2,7 +2,7 @@
 # Supabase is used only with MIGRATE_TARGET=supabase, and never for downgrades.
 API := services/api
 
-.PHONY: db test check migrate seed run runtime-role eval eval-real noshow-train noshow-score mark-no-shows
+.PHONY: db test check migrate seed run runtime-role eval eval-real noshow-train noshow-score mark-no-shows learning-export
 
 db:
 	docker compose up -d --wait
@@ -45,3 +45,8 @@ noshow-score: migrate
 
 mark-no-shows: migrate
 	cd $(API) && uv run python -m app.jobs.mark_no_shows
+
+# T10b: reviewed learning-queue cases -> data/golden_set/candidates/ (not the golden set).
+# Approval is a separate, named step: uv run python -m app.learning.export approve ...
+learning-export: migrate
+	cd $(API) && uv run python -m app.learning.export

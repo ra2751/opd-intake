@@ -384,7 +384,7 @@ async def run_sessions(
             url = stack.enter_context(
                 serve(
                     lambda his, f=factory: create_app(  # type: ignore[misc]
-                        runtime_url, his_base_url=his, gateway_factory=f
+                        runtime_url, his_base_url=his, gateway_factory=f, test_traffic=True
                     ),
                     name=name,
                 )
