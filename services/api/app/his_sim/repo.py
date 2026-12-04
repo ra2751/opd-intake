@@ -76,7 +76,10 @@ VISIT_HISTORY = text(
 
 UPDATE_APPOINTMENT_STATUS = text(
     """
-    UPDATE his.appointments SET status = :status WHERE id = :id
+    UPDATE his.appointments
+    SET status = :status,
+        arrived_at = CASE WHEN :status = 'arrived' THEN now() ELSE arrived_at END
+    WHERE id = :id
     RETURNING id, slot_id, patient_id, status, channel, booked_at, slot_start, reminder_sent
     """
 )

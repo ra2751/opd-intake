@@ -1,4 +1,4 @@
-"""FastAPI application. Mounts /api (kiosk intake) and /his (simulated HIS)."""
+"""FastAPI application. Mounts /api (kiosk intake, manager) and /his (simulated HIS)."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from app.db.session import make_engine, runtime_database_url
 from app.his_sim import router as his_router
 from app.his_sim.routes import HisError, operation_outcome
 from app.routers.intake import router as intake_router
+from app.routers.manager import router as manager_router
 
 
 @asynccontextmanager
@@ -41,14 +42,17 @@ def create_app(
     *,
     his_base_url: str | None = None,
     gateway_factory: GatewayFactory = default_gateway,
+    dev_auth: bool = False,
 ) -> FastAPI:
-    """Build the app. The database is resolved at startup, not at import."""
+    """Build the app. The database is resolved at startup, not at import. `dev_auth` turns on
+    the development staff headers (app/auth/roles.py); tests only."""
     app = FastAPI(title="OPD Intake API", version=__version__, lifespan=_lifespan)
     app.state.database_url = database_url
     app.state.his_base_url = his_base_url
     app.state.gateway_factory = gateway_factory
     app.state.engine = cast(AsyncEngine | None, None)
     app.state.intake = None
+    app.state.dev_auth = dev_auth
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -56,6 +60,7 @@ def create_app(
 
     app.include_router(his_router, prefix="/his")
     app.include_router(intake_router)
+    app.include_router(manager_router)
 
     @app.exception_handler(HisError)
     async def _his_error(_request: Request, exc: HisError) -> JSONResponse:

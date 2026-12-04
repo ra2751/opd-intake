@@ -16,6 +16,7 @@ dependencies = [
     "presidio-analyzer>=2.2.366",
     "psycopg[binary]>=3.3.9",
     "pyyaml>=6.0.4",
+    "scikit-learn>=1.6",
     "sqlalchemy[asyncio]>=2.0",
     "uvicorn>=0.30",
 ]
@@ -49,7 +50,7 @@ files = ["app", "tests"]
 mypy_path = "../.."  # the repo-root data/ package
 
 [[tool.mypy.overrides]]
-module = ["asyncpg", "asyncpg.*"]
+module = ["asyncpg", "asyncpg.*", "sklearn", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

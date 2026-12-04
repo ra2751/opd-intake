@@ -86,6 +86,7 @@ In production it is a separate system.
 Schema `his` (simulated HIS): `patients`, `practitioners`, `departments`, `slots`,
 `appointments` (status: booked | arrived | no_show | completed | cancelled; channel: pre_booked | walk_in; booked_at, slot_start).
 Also: `patients.distance_band` (near | mid | far; no-show model feature) and `appointments.reminder_sent` (boolean; no-show model feature).
+T10: `appointments.arrived_at` (set at check-in), `noshow_risk`, `noshow_model_version`, `noshow_reasons` (top reasons, high-risk flag, method), `noshow_scored_at`. The score is used only to add reminders, never to deny care; no overbooking. `app.noshow_models` keeps every trained model with metrics and gate result; only a model that passed the release gate can be active (else the simple rules `rules-v1`). See `docs/model_card_noshow.md`.
 
 Schema `app`:
 - `intake_sessions` (id, patient_ref, consent_at, status, suggested_target, confidence, top2, final_target, decided_by, override_reason, token_no, slot_id)
@@ -110,6 +111,8 @@ Staff/doctor/manager (Supabase JWT + role):
 - `GET /api/staff/queue`, `POST /api/staff/sessions/{id}/decision` (accept | override + reason)
 - `GET /api/doctor/next`
 - `GET /api/manager/kpis`, `GET /api/governance/metrics`
+- `GET /api/manager/noshow/high-risk?date=` (default tomorrow: high-risk appointments, top-3 reasons, reminder suggestion), `POST /api/manager/noshow/score?date=` (T10; manager, admin)
+- Until T12, staff endpoints refuse access (401) unless development headers are on (`create_app(dev_auth=True)` in tests, `AUTH_DEV_HEADERS=true` locally, refused for Supabase): `X-Actor-Id` and `X-Actor-Role` (`app/auth/roles.py`)
 - `POST /api/admin/kill-switch`, `POST /api/admin/model` (admin only, audited)
 
 Simulated HIS (FHIR R4-style): `GET/POST /his/Patient`, `GET /his/Practitioner`,
@@ -186,6 +189,10 @@ PYTHONPATH=services/api uv run --project services/api python -m data.generators.
 # evals (T9): scripted (no cost) / real providers (paid, capped at Rs 40); report in evals/reports/
 make eval
 make eval-real
+# no-show model (T10): train (switched in only if it passes the gate), score tomorrow, mark no-shows
+make noshow-train
+make noshow-score
+make mark-no-shows
 # frontend
 cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck
 ```

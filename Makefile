@@ -2,7 +2,7 @@
 # Supabase is used only with MIGRATE_TARGET=supabase, and never for downgrades.
 API := services/api
 
-.PHONY: db test check migrate seed run runtime-role eval eval-real
+.PHONY: db test check migrate seed run runtime-role eval eval-real noshow-train noshow-score mark-no-shows
 
 db:
 	docker compose up -d --wait
@@ -34,3 +34,14 @@ eval: runtime-role
 
 eval-real: runtime-role
 	cd $(API) && uv run python -m app.evals.run --real --confirm-real-calls --max-cost-inr 40
+
+# T10 no-show model, on the LOCAL database (MIGRATE_TARGET=supabase for Supabase). Training saves
+# every model; it is switched in only if it passes the release gate (app/ml/gate.py).
+noshow-train: migrate
+	cd $(API) && uv run python -m app.ml.train --as-of $${AS_OF:-2026-12-03}
+
+noshow-score: migrate
+	cd $(API) && uv run python -m app.ml.score
+
+mark-no-shows: migrate
+	cd $(API) && uv run python -m app.jobs.mark_no_shows
