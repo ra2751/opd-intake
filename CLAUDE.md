@@ -96,7 +96,8 @@ Schema `app`:
 - `red_flag_events` (session_id, rule_id, matched_text, alerted_at)
 - `ai_session_metrics` (session_id, model, llm_calls, tokens_in, tokens_out, cost_inr, latency_ms_max, questions_asked, cap_hit, fallback_used, prompt_version, rules_version)
 - `audit_log` (append-only: at, actor_id, role, action, entity, entity_id, before, after)
-- `staff_feedback` (at, role, score 1–5, comment)
+- `staff_feedback` (at, role, actor_id, score 1–5, comment, simulated)
+- `reference_values` (T12, migration 0012: key, value, unit, note, simulated): `opd_fee_inr` = 10, `consult_minutes_baseline` = 12 (simulated, a demo assumption). `intake_sessions.simulated` and `staff_feedback.simulated` mark seeded demo rows; the console shows a "Simulated" badge on any number built from them
 - `eval_runs` (at, git_sha, metric, value, threshold, passed)
 - `settings` (kill_switch, active_model)
 
@@ -121,10 +122,11 @@ Staff/doctor/manager (Supabase JWT + role):
 - `GET /api/doctor/next` (doctor): the signed-in doctor's own clinic only (`app_metadata.clinic` on the account; none set -> 403). The patient called in, else the next by appointment time; `waiting` counts this clinic's patients not yet called in. Card: name, age, sex, token, appointment time, clinic, AI confidence, "went to staff review (low confidence)", follow-up + last visit, complaint, duration, answers as asked, danger signs ticked, confirmed by
 - `POST /api/doctor/sessions/{id}/call-in` then `.../seen` (doctor, own clinic, one patient at a time): audited (`doctor_call_in`, `doctor_seen` with consult minutes); the HIS appointment goes arrived, then completed, through the HIS adapter
 - `GET /api/intake/sessions/{id}/follow-up` (kiosk session token): clinic and last doctor for the follow-up confirm step ("Book a follow-up with <clinic> (<doctor>)?")
-- `GET /api/manager/kpis`, `GET /api/governance/metrics`
+- Manager console (T12 Part B, `app/manager/`): `GET /api/manager/kpis` (manager, admin: 7 days, IST; average wait check-in -> called in, doctor minutes per consult with kiosk vs the `consult_minutes_baseline` reference value, no-show rate of kiosk bookings past the 30 min grace, correct allocation = latest eval top-1 + live override rate, staff satisfaction; each with a daily trend and a `simulated` flag), `GET /api/governance/metrics` (manager, admin: cost p50/p95/daily spend vs the `opd_fee_inr` reference value, eval history from `evals/reports/*-real-*.md`, override/cap-hit/unsure rates, red-flag alerts today, recall gate, prompt/rules/bank versions, models, kill switch, last changes, active waivers, separate test-traffic count), `GET /api/governance/reports/eval` and `/reports/model-card` (the latest real eval report and `docs/model_card_noshow.md`), `POST /api/staff/feedback` (any staff role: score 1–5 + optional comment, PII-redacted, audited `staff_feedback`). Every number comes from a table or a report file; test sessions are left out everywhere except the test-traffic count. The high-risk list carries `scorer` (rules or model, with "Model failed its release gate – simple rules in use")
 - `GET /api/manager/noshow/high-risk?date=` (default tomorrow: high-risk appointments, top-3 reasons, reminder suggestion), `POST /api/manager/noshow/score?date=` (T10; manager, admin)
 - Learning loop (T10b, `docs/system_card.md`): `POST /api/doctor/sessions/{id}/feedback` (doctor, T12 shape: `thumbs_up`; on a thumbs-down a required `reason_code` = wrong_clinic | summary_wrong | questions_not_useful | should_be_urgent | other, `correct_target` required for wrong_clinic and stored as the doctor's label, optional `note` up to 300 characters, PII-redacted; should_be_urgent enters the queue as high priority), `POST /api/staff/red-flag-events/{id}/false-alarm` (front_desk, doctor, manager), `GET /api/learning/queue` (high priority first), `POST /api/learning/queue/{id}/review` (manager, doctor, admin: correct clinic + note, pending -> reviewed), `GET /api/manager/learning` (manager, admin: override rate by week, top override reasons, queue size by reason, doctor thumbs-down by reason). All writes audited. The AI never changes itself: reviewed cases become golden cases only after a named approval (`python -m app.learning.export`, then `... approve`), and every change passes the eval gate before release
-- `POST /api/admin/kill-switch`, `POST /api/admin/model` (admin only, audited)
+- `GET /api/admin/settings`, `POST /api/admin/kill-switch` {on, reason}, `POST /api/admin/model` {model, reason} (admin only; audited `kill_switch` / `model_switch` with before/after and reason; 409 if nothing changes). The model switch only reorders the two pinned models (`Gateway.plan(first)`; the graph passes `app.settings.active_model`)
+- Staff navigation (T12 Part B, `apps/web/src/staff/guard.ts`): manager = Dashboard, AI Governance, No-show list, Learning, Front desk; admin = the same + Settings; front desk = Front desk; doctor = Doctor. Manager and admin land on the Dashboard
 
 Simulated HIS (FHIR R4-style): `GET/POST /his/Patient`, `GET /his/Practitioner`,
 `GET /his/Slot?target=&date=`, `POST /his/Appointment`, `PATCH /his/Appointment/{id}`.
@@ -212,7 +214,9 @@ cd services/api && uv run python -m app.devserver      # --real uses the paid pr
 #   accounts exist); --test-traffic: mark sessions as test traffic (default: ordinary, so they show
 #   in the staff queue); --demo-day: start from a fresh demo morning (below); --port (default 8000)
 # demo data (T12): clear local sessions, seed a realistic morning (21 synthetic patients, all 8
-# clinics, 1 emergency, 1 urgent, 1 override, 1 no-show, follow-ups). LOCAL database only.
+# clinics, 1 emergency, 1 urgent, 1 override, 1 no-show, follow-ups), 6 days of history and staff
+# ratings for the dashboard trends (all marked simulated), score tomorrow's no-show list, and turn
+# the kill switch off with the primary model first (audited as demo-day-seed). LOCAL database only.
 make demo-day
 # staff demo accounts (T12): create or update the 4 Supabase Auth users from .env (no DB seeding)
 cd services/api && uv run python -m app.auth.demo_users

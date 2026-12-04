@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.ml.features import IST, AppointmentRow, build_examples
-from app.ml.model import NoShowModel, RulesScorer, Score, Scorer, suggestion
+from app.ml.model import RULES_VERSION, NoShowModel, RulesScorer, Score, Scorer, suggestion
 
 _ROW_COLUMNS = (
     "a.id, a.patient_id, a.status, a.channel, a.booked_at, a.slot_start, a.reminder_sent, "
@@ -230,6 +230,50 @@ def _stored(s: Score) -> dict[str, Any]:
     return {"reasons": s.reasons, "high_risk": s.high_risk, "method": s.method}
 
 
+RULES_MESSAGE_FAILED = "Model failed its release gate – simple rules in use"
+RULES_MESSAGE_NONE = "No model trained yet – simple rules in use"
+
+
+async def scorer_status(conn: AsyncConnection) -> dict[str, Any]:
+    """Which scorer is in use and why: the active model, or the simple rules because the latest
+    trained model failed its release gate (or none was trained)."""
+    active = (
+        (
+            await conn.execute(
+                text("SELECT version FROM app.noshow_models WHERE active AND passed_gate")
+            )
+        )
+        .mappings()
+        .first()
+    )
+    latest = (
+        (
+            await conn.execute(
+                text(
+                    "SELECT version, passed_gate, trained_at FROM app.noshow_models "
+                    "ORDER BY trained_at DESC LIMIT 1"
+                )
+            )
+        )
+        .mappings()
+        .first()
+    )
+    latest_info = (
+        {"version": latest["version"], "passed_gate": latest["passed_gate"],
+         "trained_at": latest["trained_at"].isoformat()}
+        if latest else None
+    )  # fmt: skip
+    if active is not None:
+        return {"method": "model", "version": active["version"], "message": None,
+                "latest_model": latest_info}  # fmt: skip
+    return {
+        "method": "rules",
+        "version": RULES_VERSION,
+        "message": RULES_MESSAGE_FAILED if latest is not None else RULES_MESSAGE_NONE,
+        "latest_model": latest_info,
+    }
+
+
 async def high_risk_appointments(conn: AsyncConnection, day: date) -> dict[str, Any]:
     """Booked appointments on `day` that were scored high risk, highest first, with reasons."""
     start, end = day_bounds(day)
@@ -281,4 +325,5 @@ async def high_risk_appointments(conn: AsyncConnection, day: date) -> dict[str, 
         "unscored": unscored,
         "high_risk": items,
         "note": "Used only to add reminders, never to deny or move care. No overbooking.",
+        "scorer": await scorer_status(conn),
     }

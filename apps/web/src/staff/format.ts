@@ -17,3 +17,16 @@ export function dateIST(day: string): string {
     year: 'numeric',
   }).format(new Date(`${day}T12:00:00+05:30`))
 }
+
+/** A date and time in the hospital time zone, e.g. "4 Dec 2026, 3:11 pm". */
+export function dateTimeIST(iso: string | null): string {
+  if (!iso) return ''
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(iso))
+}

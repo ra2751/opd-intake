@@ -11,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.auth.roles import Actor, require_roles
 from app.ml import store
 from app.ml.score import tomorrow
+from app.questions.bank import load_bank
 
 router = APIRouter(prefix="/api/manager", tags=["manager"])
 Manager = Annotated[Actor, Depends(require_roles("manager", "admin"))]
+NAMES: dict[str, str] = dict(load_bank().targets)
 
 
 def _engine(request: Request) -> AsyncEngine:
@@ -27,7 +29,10 @@ async def high_risk(
     """High-risk appointments for a day (default tomorrow), with top-3 reasons and a reminder
     suggestion. Reads stored scores; POST /noshow/score scores the day first."""
     async with _engine(request).connect() as conn:
-        return await store.high_risk_appointments(conn, day or tomorrow())
+        found = await store.high_risk_appointments(conn, day or tomorrow())
+    for item in found["high_risk"]:
+        item["target_name"] = NAMES.get(item["target"], item["target"])
+    return found
 
 
 @router.post("/noshow/score")

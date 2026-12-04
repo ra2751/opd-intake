@@ -273,9 +273,12 @@ class Gateway:
         models: Sequence[str] | None = None,
         validate: Callable[[str], object] | None = None,
         temperature: float | None = None,
+        first: str | None = None,
     ) -> LLMResult:
         """Send one prompt. `models` overrides the attempt plan (each model tried once).
         `temperature` (e.g. 0 for steadier routing) is sent to the models that accept it.
+        `first` (the admin's model switch, app.settings.active_model) puts that configured model
+        before the other one; a model that is not configured is ignored.
 
         `validate` checks each reply; if it raises, that attempt failed and the next model runs.
         """
@@ -284,7 +287,7 @@ class Gateway:
             {"role": "system", "content": prompt.text},
             {"role": "user", "content": redaction.text},
         )
-        plan = list(models) if models else self._default_plan()
+        plan = list(models) if models else self.plan(first)
         tries_per_model = 1 if models else TRIES_PER_MODEL
         estimate = (len(prompt.text) + len(redaction.text)) // _CHARS_PER_TOKEN + max_tokens
         attempts: list[str] = []
@@ -370,8 +373,16 @@ class Gateway:
         await self._record_failure(session, prompt, attempts, plan, spend, cap_hit=False)
         raise LLMUnavailable(f"all LLM attempts failed: {attempts}") from last_error
 
-    def _default_plan(self) -> list[str]:
-        return [self._settings.primary_model, self._settings.fallback_model]
+    @property
+    def configured_models(self) -> tuple[str, str]:
+        return (self._settings.primary_model, self._settings.fallback_model)
+
+    def plan(self, first: str | None = None) -> list[str]:
+        """The attempt order: primary then fallback, or the admin's choice first."""
+        primary, fallback = self.configured_models
+        if first == fallback:
+            return [fallback, primary]
+        return [primary, fallback]
 
     def _read(self, model: str, response: Any) -> _Reply:
         text = response.choices[0].message.content or ""

@@ -591,6 +591,7 @@ def build_graph(
                 response_format=response_format("next_step", NEXT_STEP_JSON_SCHEMA),
                 validate=lambda raw: validate_next_step(raw, ctx),
                 temperature=LLM_TEMPERATURE,
+                first=await store.active_model(),  # the admin's model switch
             )
         except (CallCapExceeded, TokenBudgetExceeded):
             return to_fixed(

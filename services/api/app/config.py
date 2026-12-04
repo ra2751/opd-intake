@@ -52,6 +52,15 @@ def _required(name: str) -> str:
     return value
 
 
+def configured_models() -> tuple[str, str]:
+    """(primary, fallback): the pinned models, or the LLM_PRIMARY_MODEL / LLM_FALLBACK_MODEL
+    overrides. Needs no API key, so the console can show them even when the AI is off."""
+    return (
+        read_env("LLM_PRIMARY_MODEL") or PRIMARY_MODEL,
+        read_env("LLM_FALLBACK_MODEL") or FALLBACK_MODEL,
+    )
+
+
 def key_variable(model: str) -> str:
     for prefix, name in _KEY_VARIABLES.items():
         if model.startswith(prefix):

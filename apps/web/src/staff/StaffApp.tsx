@@ -4,11 +4,18 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 
 import { useAuth } from './auth'
+import { Dashboard } from './Dashboard'
 import { Desk } from './Desk'
 import { Doctor } from './Doctor'
-import { LOGIN_PATH, PAGES, canOpen, homeFor, pageAt } from './guard'
+import { FeedbackWidget } from './Feedback'
+import { Governance } from './Governance'
+import { LOGIN_PATH, PAGES, canOpen, homeFor, pageAt, type Page } from './guard'
+import { Learning } from './Learning'
 import { Login } from './Login'
+import { NoShow } from './NoShow'
+import { Report } from './Report'
 import { navigate, usePath } from './router'
+import { Settings } from './Settings'
 import { PageTitle, StaffShell } from './ui'
 
 /** The staff side: sign-in, then only the pages the role may open (route guard). */
@@ -50,5 +57,40 @@ export function StaffApp() {
       </StaffShell>
     )
   }
-  return <StaffShell page={page}>{page === 'desk' ? <Desk /> : <Doctor />}</StaffShell>
+  return <StaffShell page={page}>{pageBody(page)}</StaffShell>
+}
+
+/** The page for a path the role may open. Front desk and doctor pages end with the staff
+ * rating widget (the manager's satisfaction card). */
+function pageBody(page: Page) {
+  switch (page) {
+    case 'dashboard':
+      return <Dashboard />
+    case 'governance':
+      return <Governance />
+    case 'noshow':
+      return <NoShow />
+    case 'learning':
+      return <Learning />
+    case 'settings':
+      return <Settings />
+    case 'evalReport':
+      return <Report kind="eval" />
+    case 'modelCard':
+      return <Report kind="modelCard" />
+    case 'desk':
+      return (
+        <>
+          <Desk />
+          <FeedbackWidget />
+        </>
+      )
+    case 'doctor':
+      return (
+        <>
+          <Doctor />
+          <FeedbackWidget />
+        </>
+      )
+  }
 }

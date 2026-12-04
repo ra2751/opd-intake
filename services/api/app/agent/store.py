@@ -218,6 +218,14 @@ class IntakeStore:
                 },
             )
 
+    async def active_model(self) -> str | None:
+        """The admin's model switch (app.settings.active_model): which model goes first."""
+        async with self._engine.connect() as conn:
+            value = (
+                await conn.execute(text("SELECT active_model FROM app.settings WHERE id = 1"))
+            ).scalar()
+        return str(value) if value else None
+
     async def kill_switch_on(self) -> bool:
         async with self._engine.connect() as conn:
             value = (

@@ -1,6 +1,16 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 import { checkScreen } from './helpers'
+import {
+  EVAL_REPORT,
+  GOVERNANCE,
+  HIGH_RISK,
+  KPIS,
+  LEARNING_PANEL,
+  MODEL_CARD,
+  adminSettings,
+  learningQueue,
+} from './manager-mocks'
 
 // Every staff screen per role at laptop size (1366x768), with a mocked API: screenshot, axe
 // (WCAG 2.2 AA), touch targets and overflow. Also the role guard in the browser: a doctor cannot
@@ -256,6 +266,37 @@ async function mockStaffApi(page: Page, opts: { demo?: boolean; next?: object } 
     return json(r, (record(r), { ok: true }))
   })
   await page.route('**/api/doctor/sessions/*/feedback', (r) => json(r, (record(r), { thumbs_up: false })))
+  // Manager console (T12 Part B).
+  await page.route('**/api/staff/feedback', (r) => json(r, (record(r), { id: 1, score: 4 }), 201))
+  await page.route('**/api/manager/kpis', (r) => json(r, KPIS))
+  await page.route('**/api/governance/metrics', (r) => json(r, GOVERNANCE))
+  await page.route('**/api/manager/noshow/high-risk', (r) => json(r, HIGH_RISK))
+  await page.route('**/api/manager/learning', (r) => json(r, LEARNING_PANEL))
+  const reviewed = new Set<string>()
+  await page.route('**/api/learning/queue?*', (r) => json(r, learningQueue(reviewed)))
+  await page.route('**/api/learning/queue/*/review', (r) => {
+    const path = record(r)
+    reviewed.add(path.split('/')[4])
+    return json(r, { status: 'reviewed' })
+  })
+  await page.route('**/api/governance/reports/eval', (r) => json(r, EVAL_REPORT))
+  await page.route('**/api/governance/reports/model-card', (r) => json(r, MODEL_CARD))
+  const admin = { kill: false, first: 'anthropic/claude-haiku-5-5', killChange: null as object | null, modelChange: null as object | null }
+  await page.route('**/api/admin/settings', (r) => json(r, adminSettings(admin)))
+  await page.route('**/api/admin/kill-switch', (r) => {
+    record(r)
+    const body = r.request().postDataJSON() as { on: boolean; reason: string }
+    admin.killChange = { at: new Date().toISOString(), by: 'admin', role: 'admin', before: { kill_switch: admin.kill }, after: body }
+    admin.kill = body.on
+    return json(r, adminSettings(admin))
+  })
+  await page.route('**/api/admin/model', (r) => {
+    record(r)
+    const body = r.request().postDataJSON() as { model: string; reason: string }
+    admin.modelChange = { at: new Date().toISOString(), by: 'admin', role: 'admin', before: { active_model: admin.first }, after: body }
+    admin.first = body.model
+    return json(r, adminSettings(admin))
+  })
   return sent
 }
 
@@ -438,7 +479,7 @@ test('S09-S11 doctor: own clinic, call in, thumbs-down with reason and clinic, s
   await expect(page.getByText('Please choose the right clinic.')).toBeVisible()
   await clinics.getByRole('radio', { name: 'Neurology (brain and nerves) - nerves and muscles' }).click()
   await page.getByLabel('Note (optional)').fill('Tingling in the fingers; nerve clinic')
-  await expect(page.getByText("Please don't type patient names.")).toBeVisible()
+  await expect(page.getByLabel('Note (optional)')).toHaveAccessibleDescription(/Please don't type patient names\./)
   await checkScreen(page, info, 'S10-doctor-thumbs-down', 'staff')
   await page.getByRole('button', { name: 'Save feedback' }).click()
   await expect(page.getByRole('status')).toHaveText('Thank you. Your feedback was saved.')
@@ -515,17 +556,20 @@ test('S14 role guard: a doctor cannot open the front-desk page', async ({ page }
   await expect(page.getByRole('heading', { name: 'Next patient' })).toBeVisible()
 })
 
-test('S15 manager and admin see the front desk; neither sees the doctor page', async ({ page }, info) => {
+test('S15 manager and admin land on the dashboard with their own menu; neither sees the doctor page', async ({ page }, info) => {
   await mockStaffApi(page)
-  for (const [role, label] of [
-    ['manager', 'Manager'],
-    ['admin', 'Admin'],
+  const managerMenu = ['Dashboard', 'AI Governance', 'No-show list', 'Learning', 'Front desk']
+  for (const [role, label, menu] of [
+    ['manager', 'Manager', managerMenu],
+    ['admin', 'Admin', [...managerMenu, 'Settings']],
   ] as const) {
     await demoSignIn(page, label)
-    await expect(page).toHaveURL(/\/staff\/desk$/)
+    await expect(page).toHaveURL(/\/staff\/dashboard$/)
     await expect(page.getByText(`Signed in as ${EMAIL[role]} (${label})`)).toBeVisible()
     const nav = page.getByRole('navigation', { name: 'Staff pages' })
-    await expect(nav).not.toContainText('Doctor')
+    await expect(nav.getByRole('link')).toHaveText([...menu])
+    await nav.getByRole('link', { name: 'Front desk' }).click()
+    await expect(page.getByRole('heading', { name: 'Front desk', level: 1 })).toBeVisible()
     await page.evaluate(() => {
       window.history.pushState({}, '', '/staff/doctor')
       window.dispatchEvent(new PopStateEvent('popstate'))
@@ -537,6 +581,19 @@ test('S15 manager and admin see the front desk; neither sees the doctor page', a
   }
 })
 
+test('S15b front desk and doctor menus have only their own page', async ({ page }) => {
+  await mockStaffApi(page)
+  for (const [label, menu, heading] of [
+    ['Front desk', ['Front desk'], 'Front desk'],
+    ['Doctor', ['Doctor'], 'Next patient'],
+  ] as const) {
+    await demoSignIn(page, label)
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Staff pages' }).getByRole('link')).toHaveText([...menu])
+    await page.getByRole('button', { name: 'Sign out' }).click()
+  }
+})
+
 test('S16 sign out forgets the sign-in', async ({ page }) => {
   await mockStaffApi(page)
   await demoSignIn(page, 'Front desk')
@@ -545,4 +602,137 @@ test('S16 sign out forgets the sign-in', async ({ page }) => {
   await expect(page).toHaveURL(/\/staff\/login$/)
   await page.goto('/staff/desk') // a full reload: nothing was kept, so sign-in again
   await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
+})
+
+async function openPage(page: Page, name: string) {
+  await page.getByRole('navigation', { name: 'Staff pages' }).getByRole('link', { name, exact: true }).click()
+}
+
+test('S17 manager dashboard: five KPI cards with trends, simulated values labelled', async ({ page }, info) => {
+  await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  await expect(page.getByRole('heading', { name: 'OPD dashboard', level: 1 })).toBeVisible()
+  for (const card of ['Average wait', 'Doctor minutes per consult', 'No-show rate', 'Correct allocation', 'Staff satisfaction'])
+    await expect(page.getByRole('heading', { name: card, level: 3 })).toBeVisible()
+  await expect(page.getByText('33.2 min')).toBeVisible()
+  await expect(page.getByText('Simulated', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Before the kiosk', { exact: true })).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Average wait by day' })).toBeAttached() // for screen readers
+  await checkScreen(page, info, 'S17-manager-dashboard', 'staff')
+})
+
+test('S18 AI Governance: cost, quality, safety, change and test traffic', async ({ page }, info) => {
+  await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  await openPage(page, 'AI Governance')
+  await expect(page.getByRole('heading', { name: 'AI Governance', level: 1 })).toBeVisible()
+  for (const section of ['Cost', 'Quality', 'Safety', 'Change and accountability', 'Test traffic'])
+    await expect(page.getByRole('heading', { name: section, level: 2 })).toBeVisible()
+  await expect(page.getByText('next_step.v6')).toBeVisible()
+  await expect(page.getByText('W-02: routing_top1 (expires 2026-12-31, owner project owner)')).toBeVisible()
+  await expect(page.getByText('Today: 12')).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Eval history (latest scores per gate)' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /kill switch/i })).toHaveCount(0) // admin only, on Settings
+  await checkScreen(page, info, 'S18-manager-governance', 'staff')
+})
+
+test('S19 no-show list: reasons, action, and "simple rules in use"', async ({ page }, info) => {
+  await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  await openPage(page, 'No-show list')
+  await expect(page.getByRole('heading', { name: 'High-risk tomorrow', level: 1 })).toBeVisible()
+  await expect(page.getByText('Model failed its release gate – simple rules in use')).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Kiran Bose' })).toBeVisible()
+  await expect(page.getByText('Send a reminder (SMS or call) today.')).toBeVisible()
+  await checkScreen(page, info, 'S19-manager-noshow', 'staff')
+})
+
+test('S20 learning: panel, high priority first, reviewer marks the correct clinic', async ({ page }, info) => {
+  const sent = await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  await openPage(page, 'Learning')
+  await expect(page.getByRole('heading', { name: 'Learning', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Review queue (2)' })).toBeVisible()
+  const first = page.getByRole('listitem').filter({ hasText: 'High priority' }).first()
+  await expect(first).toContainText('Fever and body ache for three days')
+  await checkScreen(page, info, 'S20-manager-learning', 'staff')
+  await page.getByRole('button', { name: 'Review: Burning and numbness in both feet' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Review this case' })
+  await dialog.getByRole('radio', { name: TARGETS[7].name }).click()
+  await dialog.getByLabel('Note (optional)').fill('Nerve clinic was right')
+  await checkScreen(page, info, 'S20b-manager-review-dialog', 'staff')
+  await dialog.getByRole('button', { name: 'Save review' }).click()
+  await expect(page.getByText('Review saved.')).toBeVisible()
+  expect(sent['/api/learning/queue/q-override/review']).toEqual([
+    { correct_target: 'NEURO_NEUROMUSCULAR', note: 'Nerve clinic was right' },
+  ])
+  await expect(page.getByRole('heading', { name: 'Review queue (1)' })).toBeVisible()
+})
+
+test('S21 report links: latest eval report and the no-show model card', async ({ page }, info) => {
+  await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  await page.getByRole('link', { name: 'Latest eval report' }).click()
+  await expect(page.getByRole('heading', { name: 'Latest eval report', level: 1 })).toBeVisible()
+  await expect(page.getByText('Result: PASS', { exact: false })).toBeVisible()
+  await checkScreen(page, info, 'S21-manager-eval-report', 'staff')
+  await page.getByRole('link', { name: 'Back to AI Governance' }).click()
+  await page.getByRole('link', { name: 'No-show model card' }).click()
+  await expect(page.getByRole('heading', { name: 'No-show model card', level: 1 })).toBeVisible()
+  await checkScreen(page, info, 'S21b-manager-model-card', 'staff')
+})
+
+test('S22 admin settings: kill switch and model switch need a reason and show the audit', async ({ page }, info) => {
+  const sent = await mockStaffApi(page)
+  await demoSignIn(page, 'Admin')
+  await openPage(page, 'Settings')
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
+  await expect(page.getByText('The kill switch is off. The AI is in use.')).toBeVisible()
+  await checkScreen(page, info, 'S22-admin-settings', 'staff')
+  await page.getByRole('button', { name: 'Turn kill switch on' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Turn the kill switch on?' })
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByText('Please give a reason (at least 3 characters).')).toBeVisible()
+  await dialog.getByLabel('Reason for this change').fill('AI provider outage')
+  await checkScreen(page, info, 'S22b-admin-kill-switch-dialog', 'staff')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved and written to the audit log.')).toBeVisible()
+  await expect(page.getByText('The kill switch is ON. The kiosk uses the fixed questionnaire.')).toBeVisible()
+  expect(sent['/api/admin/kill-switch']).toEqual([{ on: true, reason: 'AI provider outage' }])
+  await expect(page.getByText(/Last changed by admin at/).first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Use openai/gpt-6-luna first' }).click()
+  const model = page.getByRole('dialog', { name: 'Try openai/gpt-6-luna first?' })
+  await model.getByLabel('Reason for this change').fill('Latency test')
+  await model.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Tried first: openai/gpt-6-luna')).toBeVisible()
+  expect(sent['/api/admin/model']).toEqual([{ model: 'openai/gpt-6-luna', reason: 'Latency test' }])
+  await checkScreen(page, info, 'S22c-admin-settings-changed', 'staff')
+})
+
+test('S23 a manager cannot open Settings', async ({ page }, info) => {
+  await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  await expect(page.getByRole('navigation', { name: 'Staff pages' })).not.toContainText('Settings')
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/staff/settings')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(page.getByRole('heading', { name: 'This page is not for your role' })).toBeVisible()
+  await checkScreen(page, info, 'S23-manager-no-settings', 'staff')
+})
+
+test('S24 staff rating widget on the front desk page', async ({ page }, info) => {
+  const sent = await mockStaffApi(page)
+  await demoSignIn(page, 'Front desk')
+  const widget = page.getByRole('region', { name: 'How well is this tool working for you?' })
+  await widget.getByRole('button', { name: 'Send rating' }).click()
+  await expect(widget.getByText('Please choose a rating.')).toBeVisible()
+  await widget.getByRole('radio', { name: '4 out of 5' }).click()
+  await widget.getByLabel('Comment (optional)').fill('Alerts are clear')
+  await widget.scrollIntoViewIfNeeded()
+  await checkScreen(page, info, 'S24-front-desk-rating', 'staff')
+  await widget.getByRole('button', { name: 'Send rating' }).click()
+  await expect(widget.getByText('Thank you. Your rating was sent.')).toBeVisible()
+  expect(sent['/api/staff/feedback']).toEqual([{ score: 4, comment: 'Alerts are clear' }])
 })

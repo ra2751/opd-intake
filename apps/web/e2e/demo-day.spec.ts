@@ -4,7 +4,8 @@ import { checkScreen } from './helpers'
 
 // Every staff screen per role on a fresh demo morning (the devserver starts with --demo-day),
 // before any walkthrough adds patients: real API, screenshot, axe (WCAG 2.2 AA), touch targets
-// and overflow at laptop size (1366x768). Read-only: nothing here changes the data.
+// and overflow at laptop size (1366x768). Read-only: nothing here changes the data. Every page
+// each role can open: front desk, doctor, and the manager/admin console (T12 Part B).
 
 async function signIn(page: Page, label: string) {
   await page.goto('/staff')
@@ -34,11 +35,73 @@ test('D2 doctor (Orthopaedics) on the demo morning', async ({ page }, info) => {
   await checkScreen(page, info, 'D2-doctor', 'demo-day')
 })
 
-for (const label of ['Manager', 'Admin']) {
-  test(`D3 ${label.toLowerCase()} on the demo morning`, async ({ page }, info) => {
+async function openPage(page: Page, name: string) {
+  await page.getByRole('navigation', { name: 'Staff pages' }).getByRole('link', { name, exact: true }).click()
+}
+
+const MANAGER_MENU = ['Dashboard', 'AI Governance', 'No-show list', 'Learning', 'Front desk']
+
+for (const [label, menu] of [
+  ['Manager', MANAGER_MENU],
+  ['Admin', [...MANAGER_MENU, 'Settings']],
+] as const) {
+  test(`D3 ${label.toLowerCase()} lands on the dashboard with their own menu`, async ({ page }, info) => {
     await signIn(page, label)
-    await expect(page.getByRole('heading', { name: 'Front desk', level: 1 })).toBeVisible()
+    await expect(page).toHaveURL(/\/staff\/dashboard$/)
+    await expect(page.getByRole('navigation', { name: 'Staff pages' }).getByRole('link')).toHaveText([...menu])
+    await expect(page.getByRole('heading', { name: 'OPD dashboard', level: 1 })).toBeVisible()
+    for (const card of ['Average wait', 'Doctor minutes per consult', 'No-show rate', 'Correct allocation', 'Staff satisfaction'])
+      await expect(page.getByRole('heading', { name: card, level: 3 })).toBeVisible()
+    await expect(page.getByText('Simulated', { exact: true }).first()).toBeVisible() // demo data is labelled
+    await checkScreen(page, info, `D3-${label.toLowerCase()}-dashboard`, 'demo-day')
+    await openPage(page, 'Front desk')
     await expect(page.getByRole('heading', { name: "Today's patients (21)" })).toBeVisible()
-    await checkScreen(page, info, `D3-${label.toLowerCase()}`, 'demo-day')
+    await checkScreen(page, info, `D3b-${label.toLowerCase()}-front-desk`, 'demo-day')
   })
 }
+
+test('D4 manager: AI Governance on the demo morning', async ({ page }, info) => {
+  await signIn(page, 'Manager')
+  await openPage(page, 'AI Governance')
+  for (const section of ['Cost', 'Quality', 'Safety', 'Change and accountability', 'Test traffic'])
+    await expect(page.getByRole('heading', { name: section, level: 2 })).toBeVisible()
+  await expect(page.getByText('next_step.v6')).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Eval history (latest scores per gate)' })).toBeVisible()
+  await checkScreen(page, info, 'D4-manager-governance', 'demo-day')
+})
+
+test('D5 manager: high-risk tomorrow on the demo morning', async ({ page }, info) => {
+  await signIn(page, 'Manager')
+  await openPage(page, 'No-show list')
+  await expect(page.getByRole('heading', { name: 'High-risk tomorrow', level: 1 })).toBeVisible()
+  await expect(page.getByText(/appointments booked; \d+ high risk\./)).toBeVisible()
+  await checkScreen(page, info, 'D5-manager-noshow', 'demo-day')
+})
+
+test('D6 manager: learning panel and review queue on the demo morning', async ({ page }, info) => {
+  await signIn(page, 'Manager')
+  await openPage(page, 'Learning')
+  await expect(page.getByRole('heading', { name: 'Learning', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^Review queue \(\d+\)$/ })).toBeVisible()
+  await checkScreen(page, info, 'D6-manager-learning', 'demo-day')
+})
+
+test('D7 manager: eval report and no-show model card', async ({ page }, info) => {
+  await signIn(page, 'Manager')
+  await page.getByRole('link', { name: 'Latest eval report' }).click()
+  await expect(page.getByRole('heading', { name: 'Latest eval report', level: 1 })).toBeVisible()
+  await expect(page.getByText(/real-[0-9a-f]{7}/).first()).toBeVisible()
+  await checkScreen(page, info, 'D7-manager-eval-report', 'demo-day')
+  await page.getByRole('link', { name: 'Back to AI Governance' }).click()
+  await page.getByRole('link', { name: 'No-show model card' }).click()
+  await expect(page.getByRole('heading', { name: 'No-show model card', level: 1 })).toBeVisible()
+  await checkScreen(page, info, 'D7b-manager-model-card', 'demo-day')
+})
+
+test('D8 admin: settings on the demo morning (kill switch off, primary model first)', async ({ page }, info) => {
+  await signIn(page, 'Admin')
+  await openPage(page, 'Settings')
+  await expect(page.getByText('The kill switch is off. The AI is in use.')).toBeVisible()
+  await expect(page.getByText('Tried first: anthropic/claude-haiku-5-5')).toBeVisible()
+  await checkScreen(page, info, 'D8-admin-settings', 'demo-day')
+})

@@ -45,8 +45,11 @@ from app.agent.schemas import (
     AnswerItem,
     DoctorCard,
 )
+from app.auth.roles import Actor
 from app.config import PRIMARY_MODEL, read_env
 from app.db.session import make_engine
+from app.learning.queue import audit
+from app.ml.store import active_scorer, score_day
 from app.questions.bank import load_bank
 from app.safety.rules import UNSURE_SIGN_ID, load_rules
 from app.staff.console import IST, day_bounds, ist_today
@@ -199,8 +202,9 @@ async def clear_sessions(conn: AsyncConnection, phones: list[str]) -> None:
 
 
 async def ensure_slots_around(conn: AsyncConnection, now: datetime) -> None:
-    """10-minute slots for every demo clinic from 4 hours before to 4 hours after now (today)."""
-    start, end = day_bounds(ist_today())
+    """10-minute slots for every demo clinic from 4 hours before to 4 hours after `now`, on the
+    day of `now` (today, or a past day for the history)."""
+    start, end = day_bounds(now.astimezone(IST).date())
     first = max(start, now - timedelta(hours=4))
     last = min(end - timedelta(minutes=SLOT_MINUTES), now + timedelta(hours=4))
     await conn.execute(
@@ -228,7 +232,7 @@ async def _free_slot(conn: AsyncConnection, target: str, at: datetime) -> Any:
                 "WHERE a.slot_id = sl.id AND a.status <> 'cancelled') "
                 "ORDER BY sl.start_at LIMIT 1"
             ),
-            {"c": target, "at": at, "end": day_bounds(ist_today())[1]},
+            {"c": target, "at": at, "end": day_bounds(at.astimezone(IST).date())[1]},
         )
     ).first()
     if row is None:
@@ -256,14 +260,15 @@ def _top2(visit: Visit) -> list[dict[str, Any]] | None:
 
 
 async def seed_visit(
-    conn: AsyncConnection, visit: Visit, n: int, now: datetime, rng: random.Random
-) -> dict[str, Any]:
+    conn: AsyncConnection, visit: Visit, n: int, now: datetime, rng: random.Random,
+    phone: str | None = None,
+) -> dict[str, Any]:  # fmt: skip
     bank = {q.id: q for q in load_bank().questions}
     rules = {r.id: r for r in load_rules().rules}
-    start = day_bounds(ist_today())[0]
+    start = day_bounds(now.astimezone(IST).date())[0]
     checked_in = max(now - timedelta(minutes=visit.minutes_ago), start + timedelta(minutes=n))
-    pid = await ensure_patient(conn, f"{PHONE_PREFIX}{n:02d}", visit.name, visit.age, visit.sex,
-                               "Demopura")  # fmt: skip
+    pid = await ensure_patient(conn, phone or f"{PHONE_PREFIX}{n:02d}", visit.name, visit.age,
+                               visit.sex, "Demopura")  # fmt: skip
     if visit.follow_up_days:
         await add_past_visit(conn, pid, visit.target, visit.follow_up_days)
 
@@ -323,9 +328,9 @@ async def seed_visit(
                 "INSERT INTO app.intake_sessions (patient_ref, consent_at, status, "
                 "suggested_target, confidence, top2, final_target, decided_by, override_reason, "
                 "token_no, slot_id, created_at, decision, needs_review, review_reason, "
-                "patient_summary, doctor_card, kiosk_id) VALUES (:p, :at, :st, :sug, :conf, "
-                "CAST(:top2 AS jsonb), :final, :by, :why, :tok, :slot, :at, :dec, :nr, :rr, "
-                ":summary, CAST(:card AS jsonb), :kiosk) RETURNING id"
+                "patient_summary, doctor_card, kiosk_id, simulated) VALUES (:p, :at, :st, :sug, "
+                ":conf, CAST(:top2 AS jsonb), :final, :by, :why, :tok, :slot, :at, :dec, :nr, "
+                ":rr, :summary, CAST(:card AS jsonb), :kiosk, true) RETURNING id"
             ),
             {
                 "p": str(pid), "at": checked_in, "st": status[visit.kind],
@@ -442,7 +447,8 @@ async def seed_visit(
                 ":cap, false, 'next_step.v6', :rv)"
             ),
             {"s": sid, "m": PRIMARY_MODEL, "c": calls, "ti": calls * rng.randint(900, 1300),
-             "to": calls * rng.randint(90, 160), "cost": round(calls * rng.uniform(0.18, 0.32), 4),
+             "to": calls * rng.randint(90, 160),
+             "cost": round(calls * rng.uniform(0.022, 0.034), 4),
              "lat": rng.randint(1400, 3600), "q": len(visit.answers) + 1,
              "cap": visit.low_top is not None, "rv": str(load_rules().version)},
         )  # fmt: skip
@@ -452,8 +458,119 @@ async def seed_visit(
     return {"name": visit.name, "token": token, "clinic": final, "kind": visit.kind}
 
 
+# ---- the past week (for the dashboard trends) ------------------------------------------------
+
+HISTORY_DAYS: Final[int] = 6
+HISTORY_PREFIX: Final[str] = "+9190000300"  # +919000030001 ...
+HISTORY_PEOPLE: Final[tuple[tuple[str, int, str], ...]] = (
+    ("Asha Kulkarni", 46, "female"), ("Bharat Joshi", 59, "male"), ("Chitra Rao", 37, "female"),
+    ("Deepak Menon", 63, "male"), ("Esha Nair", 31, "female"), ("Farhan Ali", 52, "male"),
+    ("Geeta Pillai", 67, "female"), ("Hemant Shah", 44, "male"), ("Indira Das", 58, "female"),
+    ("Jatin Verma", 29, "male"), ("Kiran Bose", 49, "female"), ("Lokesh Reddy", 61, "male"),
+)  # fmt: skip
+OVERRIDE_REASONS: Final[tuple[str, ...]] = (
+    "Numbness on both sides; nerve clinic first",
+    "Known heart patient; cardiology asked to see",
+    "Joint pain with fever; physician first",
+)
+FEEDBACK_COMMENTS: Final[tuple[str | None, ...]] = (
+    None,
+    "Queue is easy to read",
+    "Alerts are clear",
+    None,
+    "Would like bigger tokens",
+    None,
+)
+
+
+def _history_visits(day_index: int, rng: random.Random) -> list[Visit]:
+    """A lighter day than the demo morning: booked patients only, most seen, a few no-shows,
+    the odd override, low-confidence case and "not sure" danger sign. Built from the morning's
+    complaints so the wording stays realistic."""
+    templates = [v for v in MORNING if v.kind == "booked" and v.confidence is not None
+                 and not v.urgent_rule and not v.follow_up_days and not v.override]  # fmt: skip
+    visits = []
+    for i in range(rng.randint(9, 13)):
+        base = rng.choice(templates)
+        name, age, sex = HISTORY_PEOPLE[(day_index * 5 + i) % len(HISTORY_PEOPLE)]
+        roll = rng.random()
+        override = None
+        if roll < 0.12:
+            other = rng.choice([t for t in TARGETS if t != base.target])
+            override = (other, rng.choice(OVERRIDE_REASONS))
+        visits.append(
+            Visit(
+                name, age, sex, base.target, base.chief, minutes_ago=300 - i * 22,
+                confidence=base.confidence, answers=base.answers, duration=base.duration,
+                slot_after=rng.choice((10, 15, 20, 25, 30, 40)), override=override,
+                accepted=override is None, missed=0.12 <= roll < 0.22, seen=roll >= 0.22,
+                unsure=rng.random() < 0.07, kiosk=rng.choice(("kiosk-1", "kiosk-2")),
+            )
+        )  # fmt: skip
+    return visits
+
+
+async def seed_history(conn: AsyncConnection, now: datetime, rng: random.Random) -> int:
+    """The six days before today: sessions, appointments, consults and AI costs (simulated)."""
+    count = 0
+    for d in range(1, HISTORY_DAYS + 1):
+        day_now = (now - timedelta(days=d)).replace(hour=14, minute=0, second=0, microsecond=0)
+        await ensure_slots_around(conn, day_now)
+        for i, visit in enumerate(_history_visits(d, rng), start=1):
+            person = HISTORY_PEOPLE.index((visit.name, visit.age, visit.sex)) + 1
+            await seed_visit(conn, visit, 100 + d * 20 + i, day_now, rng,
+                             phone=f"{HISTORY_PREFIX}{person:02d}")  # fmt: skip
+            count += 1
+    return count
+
+
+async def seed_staff_feedback(conn: AsyncConnection, now: datetime, rng: random.Random) -> None:
+    """Simulated 1-5 ratings from the front desk and doctors over the past week."""
+    await conn.execute(text("DELETE FROM app.staff_feedback WHERE simulated"))
+    for d in range(HISTORY_DAYS, -1, -1):
+        for _ in range(rng.randint(2, 4)):
+            role = rng.choice(("front_desk", "front_desk", "doctor"))
+            at = (now - timedelta(days=d)).replace(
+                hour=rng.randint(9, 16), minute=rng.randint(0, 59)
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO app.staff_feedback (at, role, score, comment, actor_id, "
+                    "simulated) "
+                    "VALUES (:at, :r, :s, :c, :a, true)"
+                ),
+                {"at": min(at, now), "r": role, "s": rng.choice((3, 4, 4, 4, 5, 5)),
+                 "c": rng.choice(FEEDBACK_COMMENTS), "a": SEED_ACTOR},
+            )  # fmt: skip
+
+
+async def score_tomorrow(conn: AsyncConnection, now: datetime) -> int:
+    """Score tomorrow's booked appointments with the active scorer (the simple rules unless a
+    model passed its release gate), so the no-show list has data. Audited as the seed."""
+    tomorrow = now.astimezone(IST).date() + timedelta(days=1)
+    scorer = await active_scorer(conn)
+    return await score_day(conn, tomorrow, scorer, SEED_ACTOR, "system")
+
+
 class NotLocal(RuntimeError):
     pass
+
+
+async def reset_settings(conn: AsyncConnection) -> None:
+    """A fresh demo morning starts with the AI on and the pinned primary model tried first. Only
+    a real change is written, and it is audited as the seed (never as a person)."""
+    query = text("SELECT kill_switch, active_model FROM app.settings WHERE id = 1")
+    row = (await conn.execute(query)).mappings().one()
+    before = {"kill_switch": bool(row["kill_switch"]), "active_model": str(row["active_model"])}
+    after = {"kill_switch": False, "active_model": PRIMARY_MODEL}
+    if before == after:
+        return
+    await conn.execute(
+        text("UPDATE app.settings SET kill_switch = false, active_model = :m WHERE id = 1"),
+        {"m": PRIMARY_MODEL},
+    )
+    await audit(conn, Actor(SEED_ACTOR, "admin"), "settings_reset", "settings", "1", before,
+                after | {"reason": "fresh demo morning"})  # fmt: skip
 
 
 async def demo_day(owner_url: str, now: datetime | None = None) -> list[dict[str, Any]]:
@@ -471,12 +588,18 @@ async def demo_day(owner_url: str, now: datetime | None = None) -> list[dict[str
     try:
         async with engine.begin() as conn:
             phones = [f"{PHONE_PREFIX}{n:02d}" for n in range(1, len(MORNING) + 1)]
+            phones += [f"{HISTORY_PREFIX}{n:02d}" for n in range(1, len(HISTORY_PEOPLE) + 1)]
             await clear_sessions(conn, phones)
+            await reset_settings(conn)
+            await seed_history(conn, now, rng)
+            await seed_staff_feedback(conn, now, rng)
             await ensure_slots_around(conn, now)
-            return [
+            made = [
                 await seed_visit(conn, visit, n, now, rng)
                 for n, visit in enumerate(MORNING, start=1)
             ]
+            await score_tomorrow(conn, now)
+            return made
     finally:
         await engine.dispose()
 

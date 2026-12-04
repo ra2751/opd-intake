@@ -19,11 +19,28 @@ describe('route guard', () => {
     expect(canOpen('doctor', 'desk')).toBe(false)
     expect(canOpen('front_desk', 'doctor')).toBe(false)
     expect(canOpen('front_desk', 'desk')).toBe(true)
-    expect(pagesFor('manager')).toEqual(['desk']) // manager pages come in Part B
-    expect(pagesFor('admin')).toEqual(['desk'])
-    expect(homeFor('doctor')).toBe('doctor')
-    expect(homeFor('front_desk')).toBe('desk')
+    expect(canOpen('front_desk', 'dashboard')).toBe(false)
+    expect(canOpen('doctor', 'governance')).toBe(false)
+    expect(canOpen('manager', 'settings')).toBe(false) // kill switch and model switch: admin only
+    expect(canOpen('admin', 'settings')).toBe(true)
+    expect(canOpen('manager', 'evalReport')).toBe(true)
+    expect(canOpen('front_desk', 'modelCard')).toBe(false)
     expect(pageAt('/staff/manager')).toBeNull()
+  })
+
+  it('each role sees only its pages in the menu, in order (Section 4)', () => {
+    const managerMenu = ['dashboard', 'governance', 'noshow', 'learning', 'desk']
+    expect(pagesFor('manager')).toEqual(managerMenu)
+    expect(pagesFor('admin')).toEqual([...managerMenu, 'settings'])
+    expect(pagesFor('front_desk')).toEqual(['desk'])
+    expect(pagesFor('doctor')).toEqual(['doctor'])
+  })
+
+  it('manager and admin land on the dashboard; front desk and doctor on their own page', () => {
+    expect(homeFor('manager')).toBe('dashboard')
+    expect(homeFor('admin')).toBe('dashboard')
+    expect(homeFor('front_desk')).toBe('desk')
+    expect(homeFor('doctor')).toBe('doctor')
   })
 })
 
@@ -69,6 +86,26 @@ describe('staff pages in the browser', () => {
     const nav = screen.getByRole('navigation', { name: en.staff.nav })
     expect(nav).toHaveTextContent('Doctor')
     expect(nav).not.toHaveTextContent('Front desk')
+  })
+
+  it.each([
+    ['manager', '/staff/dashboard', ['Dashboard', 'AI Governance', 'No-show list', 'Learning', 'Front desk']],
+    ['admin', '/staff/dashboard', ['Dashboard', 'AI Governance', 'No-show list', 'Learning', 'Front desk', 'Settings']],
+    ['front_desk', '/staff/desk', ['Front desk']],
+    ['doctor', '/staff/doctor', ['Doctor']],
+  ] as const)('%s lands on %s after sign-in with only its menu', async (role, path, menu) => {
+    act(() => navigate('/staff/login', true))
+    renderStaff(role)
+    const nav = await screen.findByRole('navigation', { name: en.staff.nav })
+    await vi.waitFor(() => expect(window.location.pathname).toBe(path))
+    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual(menu)
+  })
+
+  it('a manager who opens Settings is told it is not for their role', async () => {
+    act(() => navigate('/staff/settings', true))
+    renderStaff('manager')
+    expect(await screen.findByRole('heading', { name: en.staff.noAccess.title })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to Dashboard' })).toBeInTheDocument()
   })
 
   it('signed out, every staff page shows the sign-in page', async () => {

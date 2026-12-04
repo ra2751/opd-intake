@@ -20,8 +20,10 @@ from app.config import read_env
 from app.db.session import make_engine, runtime_database_url
 from app.his_sim import router as his_router
 from app.his_sim.routes import HisError, operation_outcome
+from app.routers.admin import router as admin_router
 from app.routers.auth import router as auth_router
 from app.routers.doctor import router as doctor_router
+from app.routers.governance import router as governance_router
 from app.routers.intake import router as intake_router
 from app.routers.learning import router as learning_router
 from app.routers.manager import router as manager_router
@@ -83,6 +85,8 @@ def create_app(
     app.include_router(doctor_router)
     app.include_router(manager_router)
     app.include_router(learning_router)
+    app.include_router(governance_router)
+    app.include_router(admin_router)
 
     @app.exception_handler(HisError)
     async def _his_error(_request: Request, exc: HisError) -> JSONResponse:

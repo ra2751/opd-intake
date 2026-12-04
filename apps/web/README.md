@@ -35,7 +35,9 @@ npm run e2e:walkthroughs # against the local API on a fresh demo morning (local 
                          # follow-up (confirm + "Anything new?"), consent declined, "Not sure".
                          # Staff: override -> learning queue; doctor call in -> thumbs-down
                          # (high priority) -> seen -> next; emergency acknowledge -> resolve;
-                         # undo no-show
+                         # undo no-show; kill switch on -> the kiosk uses the fixed
+                         # questionnaire -> off (audited); model switch (audited); reviewer
+                         # marks a queued case; manager views each dashboard
 ```
 
 Screenshots and accessibility results go to `e2e-output/` (not committed). The devserver and
@@ -61,8 +63,10 @@ after `make test` (it seeds the demo patients when it starts).
 ## How the staff pages are built
 
 - `src/staff/router.ts`: a tiny path router (no dependency). Staff URLs never carry patient data.
-- `src/staff/guard.ts`: which role opens which page (front desk: front_desk, manager, admin;
-  doctor: doctor). Another role gets "This page is not for your role", and the API refuses it too.
+- `src/staff/guard.ts`: which role opens which page, and the menu. Manager: Dashboard, AI
+  Governance, No-show list, Learning, Front desk. Admin: the same plus Settings. Front desk: Front
+  desk. Doctor: Doctor. Each role lands on its first menu page (manager and admin: the Dashboard).
+  Another role gets "This page is not for your role", and the API refuses it too.
 - `src/staff/auth.tsx`: the sign-in token is kept in memory only (no browser storage, no cookies);
   it is dropped on sign-out, at expiry, and on any 401.
 - `src/staff/Login.tsx`: email and password, plus "Demo: sign in as…" buttons only when the API
@@ -77,5 +81,14 @@ after `make test` (it seeds the demo patients when it starts).
   appointment time, AI confidence, follow-up and staff-review badges), "Call in" -> "Seen – show next
   patient", and once called in "Right clinic?" with thumb icons and the words Yes / No (no emoji).
   No asks for one reason; "Wrong clinic" also asks for the right one.
+- Manager console (T12 Part B): `Dashboard.tsx` (5 KPI cards with 7-day trends),
+  `Governance.tsx` (cost, quality with the eval history, safety, change and accountability, test
+  traffic), `NoShow.tsx` (high-risk tomorrow with reasons and a suggested action), `Learning.tsx`
+  (override rate by week, top reasons, queue by reason, then the review queue, high priority
+  first), `Report.tsx` (latest eval report, no-show model card), `Settings.tsx` (admin: kill switch
+  and model switch, each with a reason; the API writes the audit log). `Feedback.tsx` is the 1–5
+  rating on the front desk and doctor pages. Every number comes from the API (database tables or
+  the eval report files); a value from seeded demo data carries a "Simulated" badge. Trends are
+  small inline SVG bars with a screen-reader table (no chart dependency).
 - The kiosk sends its id (`?kiosk=kiosk-2` on its start URL, or `VITE_KIOSK_ID`; default
   `kiosk-1`) so an emergency alert says where the patient is.

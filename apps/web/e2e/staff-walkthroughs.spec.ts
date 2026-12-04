@@ -231,3 +231,128 @@ test('W3 undo no-show for a late arrival', async ({ page, request }, info) => {
   expect(appt.status).toBe('arrived')
   evidence(info, 'undo no-show', { token, appointment_id: appointmentId, status_after: appt.status })
 })
+
+// T12 Part B: the manager console against the real API.
+
+async function openPage(page: Page, name: string) {
+  await page.getByRole('navigation', { name: 'Staff pages' }).getByRole('link', { name, exact: true }).click()
+}
+
+interface AdminSettings {
+  kill_switch: boolean
+  active_model: string
+  models: { model: string }[]
+  last_changes: Record<'kill_switch' | 'model_switch', { by: string; role: string; before: object; after: { reason?: string } } | null>
+}
+
+async function adminSettings(request: APIRequestContext): Promise<AdminSettings> {
+  const res = await request.get(`${API}/api/admin/settings`, { headers: await bearer(request, 'admin') })
+  expect(res.ok()).toBeTruthy()
+  return (await res.json()) as AdminSettings
+}
+
+async function changeSetting(page: Page, button: string, dialogTitle: string, reason: string) {
+  await page.getByRole('button', { name: button }).click()
+  const dialog = page.getByRole('dialog', { name: dialogTitle })
+  await dialog.getByLabel('Reason for this change').fill(reason)
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved and written to the audit log.')).toBeVisible()
+}
+
+test('W5 kill switch: admin turns it on -> the kiosk uses the fixed questionnaire -> audited -> off', async ({ page, request }, info) => {
+  await signIn(page, 'Admin')
+  await openPage(page, 'Settings')
+  await expect(page.getByText('The kill switch is off. The AI is in use.')).toBeVisible()
+  await changeSetting(page, 'Turn kill switch on', 'Turn the kill switch on?', 'AI provider outage drill')
+  await expect(page.getByText('The kill switch is ON. The kiosk uses the fixed questionnaire.')).toBeVisible()
+  await checkScreen(page, info, 'W5a-admin-kill-switch-on', 'walkthroughs-staff')
+  const on = await adminSettings(request)
+  expect(on.kill_switch).toBe(true)
+  expect(on.last_changes.kill_switch).toMatchObject({
+    role: 'admin',
+    before: { kill_switch: false },
+    after: { kill_switch: true, reason: 'AI provider outage drill' },
+  })
+
+  try {
+    const { sessionId, token } = await bookAtKiosk(page, '90000 10005', 'Arm, shoulder or hand', 'My wrist hurts when I type.')
+    await signIn(page, 'Front desk')
+    const row = page.getByRole('row').filter({ hasText: token })
+    await expect(row.getByText('AI was not used (simple questions) – please confirm the clinic')).toBeVisible()
+    await checkScreen(page, info, 'W5b-desk-ai-not-used', 'walkthroughs-staff')
+    evidence(info, 'kill switch -> fixed questionnaire', {
+      token,
+      session_id: sessionId,
+      audit: on.last_changes.kill_switch,
+    })
+  } finally {
+    // Always turn the AI back on, even if a step above failed.
+    await signIn(page, 'Admin')
+    await openPage(page, 'Settings')
+    await changeSetting(page, 'Turn kill switch off', 'Turn the kill switch off?', 'Drill finished')
+    await expect(page.getByText('The kill switch is off. The AI is in use.')).toBeVisible()
+  }
+  const off = await adminSettings(request)
+  expect(off.kill_switch).toBe(false)
+  expect(off.last_changes.kill_switch?.after).toMatchObject({ kill_switch: false, reason: 'Drill finished' })
+})
+
+test('W6 model switch: admin tries the fallback first, audited, then switches back', async ({ page, request }, info) => {
+  const before = await adminSettings(request)
+  const other = before.models.map((m) => m.model).find((m) => m !== before.active_model)!
+  await signIn(page, 'Admin')
+  await openPage(page, 'Settings')
+  await changeSetting(page, `Use ${other} first`, `Try ${other} first?`, 'Latency comparison drill')
+  await expect(page.getByText(`Tried first: ${other}`)).toBeVisible()
+  await checkScreen(page, info, 'W6a-admin-model-switched', 'walkthroughs-staff')
+  const switched = await adminSettings(request)
+  expect(switched.active_model).toBe(other)
+  expect(switched.last_changes.model_switch).toMatchObject({
+    role: 'admin',
+    after: { reason: 'Latency comparison drill' },
+  })
+  await changeSetting(page, `Use ${before.active_model} first`, `Try ${before.active_model} first?`, 'Drill finished')
+  await expect(page.getByText(`Tried first: ${before.active_model}`)).toBeVisible()
+  expect((await adminSettings(request)).active_model).toBe(before.active_model)
+  evidence(info, 'model switch', { from: before.active_model, to: other, audit: switched.last_changes.model_switch })
+})
+
+test('W7 reviewer marks a queued case (the W1 override) with the correct clinic and a note', async ({ page, request }, info) => {
+  const complaint = 'My right shoulder hurts when I lift my arm.'
+  await signIn(page, 'Manager')
+  await openPage(page, 'Learning')
+  await page.getByRole('button', { name: `Review: ${complaint}` }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Review this case' })
+  await dialog.getByRole('radio', { name: 'Orthopaedics (bones and joints)' }).click()
+  await dialog.getByLabel('Note (optional)').fill('Shoulder pain on lifting; bone clinic was right')
+  await checkScreen(page, info, 'W7a-review-dialog', 'walkthroughs-staff')
+  await dialog.getByRole('button', { name: 'Save review' }).click()
+  await expect(page.getByText('Review saved.')).toBeVisible()
+  await checkScreen(page, info, 'W7b-learning-after-review', 'walkthroughs-staff')
+
+  const res = await request.get(`${API}/api/learning/queue?status=reviewed&limit=200`, {
+    headers: await bearer(request, 'manager'),
+  })
+  const reviewed = ((await res.json()) as { items: (LearningItem & { correct_target: string; note: string; doctor_card: { chief_complaint: string } | null })[] }).items
+  const item = reviewed.find((i) => i.doctor_card?.chief_complaint === complaint)
+  expect(item, 'the case is now reviewed').toBeTruthy()
+  expect(item!.correct_target).toBe('ORTHO')
+  expect(item!.note).toBe('Shoulder pain on lifting; bone clinic was right')
+  evidence(info, 'reviewer marks a queued case', { session_id: item!.session_id, correct_target: item!.correct_target })
+})
+
+test('W8 manager views each dashboard after the walkthroughs', async ({ page }, info) => {
+  await signIn(page, 'Manager')
+  await expect(page.getByRole('heading', { name: 'OPD dashboard', level: 1 })).toBeVisible()
+  await checkScreen(page, info, 'W8a-dashboard', 'walkthroughs-staff')
+  await openPage(page, 'AI Governance')
+  await expect(page.getByRole('heading', { name: 'Change and accountability', level: 2 })).toBeVisible()
+  await expect(page.getByText(/Last changed by .* at/).first()).toBeVisible() // W5 and W6 audit
+  await checkScreen(page, info, 'W8b-governance', 'walkthroughs-staff')
+  await openPage(page, 'No-show list')
+  await expect(page.getByRole('heading', { name: 'High-risk tomorrow', level: 1 })).toBeVisible()
+  await checkScreen(page, info, 'W8c-noshow', 'walkthroughs-staff')
+  await openPage(page, 'Learning')
+  await expect(page.getByRole('heading', { name: /^Review queue \(\d+\)$/ })).toBeVisible()
+  await checkScreen(page, info, 'W8d-learning', 'walkthroughs-staff')
+})

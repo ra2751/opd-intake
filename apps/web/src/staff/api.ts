@@ -141,6 +141,176 @@ export interface Feedback {
   note?: string
 }
 
+// ---- manager console (T12 Part B) ----
+
+export interface TrendPoint {
+  date: string
+  value: number | null
+}
+
+export interface GateResult {
+  label: string
+  value: number | null
+  gate: string
+  result: 'passed' | 'failed' | 'waived'
+  waiver: string | null
+}
+
+export interface GateFromReport extends GateResult {
+  report: string
+  date: string
+  git_sha: string
+}
+
+export interface EvalSummary {
+  name: string
+  date: string
+  git_sha: string
+  passed: boolean
+  gates: GateResult[] | null
+}
+
+export interface OverrideRate {
+  value: number | null
+  decided: number
+  simulated: boolean
+  trend: TrendPoint[]
+}
+
+export interface Kpis {
+  days: number
+  from: string
+  to: string
+  wait_minutes: { value: number | null; patients: number; simulated: boolean; trend: TrendPoint[] }
+  consult_minutes: {
+    with_kiosk: number | null
+    consults: number
+    baseline: number | null
+    baseline_note: string | null
+    simulated: boolean
+    trend: TrendPoint[]
+  }
+  no_show_rate: { value: number | null; appointments: number; simulated: boolean; trend: TrendPoint[] }
+  allocation: { eval_top1: GateFromReport | null; override: OverrideRate }
+  satisfaction: { value: number | null; ratings: number; simulated: boolean; trend: TrendPoint[] }
+}
+
+export interface Rate {
+  value: number | null
+  count: number
+  of: number
+  simulated: boolean
+}
+
+export interface AuditChange {
+  at: string
+  by: string
+  role: string
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+}
+
+export interface Governance {
+  days: number
+  from: string
+  to: string
+  cost: {
+    sessions: number
+    p50_inr: number | null
+    p95_inr: number | null
+    total_inr: number | null
+    daily_spend: TrendPoint[]
+    fee_inr: number | null
+    fee_note: string | null
+    p50_share_of_fee: number | null
+    simulated: boolean
+  }
+  quality: { eval_history: EvalSummary[]; override: OverrideRate; cap_hit: Rate; unsure: Rate }
+  safety: {
+    red_flags_today: {
+      date: string
+      total: number
+      by_level: { emergency: number; urgent: number; unsure: number }
+      rules: { rule_id: string; label: string; level: string; count: number; false_alarms: number }[]
+      simulated: boolean
+    }
+    recall_gate: GateFromReport | null
+  }
+  change: {
+    prompt_version: string
+    rules_version: string
+    bank_version: string
+    models: { primary: string; fallback: string; first: string }
+    kill_switch: boolean
+    last_changes: { kill_switch: AuditChange | null; model_switch: AuditChange | null }
+    last_eval: EvalSummary | null
+    waivers: { id: string; gate: string; scope: string; owner: string; expires: string }[]
+  }
+  test_traffic: { window: number; today: number }
+}
+
+export interface AdminSettings {
+  kill_switch: boolean
+  active_model: string
+  models: { model: string; role: string }[]
+  last_changes: { kill_switch: AuditChange | null; model_switch: AuditChange | null }
+}
+
+export interface HighRisk {
+  date: string
+  booked: number
+  unscored: number
+  note: string
+  high_risk: {
+    appointment_id: string
+    slot_start: string
+    target: string
+    target_name: string
+    practitioner: string
+    patient_name: string
+    risk: number
+    method: string | null
+    reasons: string[]
+    reminder_sent: boolean
+    suggestion: string
+  }[]
+  scorer: { method: 'model' | 'rules'; version: string; message: string | null }
+}
+
+export interface LearningPanel {
+  weeks: number
+  override_rate_by_week: { week_start: string; decided: number; overridden: number; override_rate: number }[]
+  top_override_reasons: { reason: string; count: number }[]
+  queue_pending_total: number
+  queue_pending_by_reason: { code: string; text: string; count: number }[]
+  doctor_thumbs_down_by_reason: { code: string; text: string; count: number }[]
+}
+
+export interface QueueCase {
+  session_id: string
+  created_at: string
+  reasons: { code: string; text: string }[]
+  suggested_target: string | null
+  confidence: number | null
+  final_target: string | null
+  override_reason: string | null
+  status: 'pending' | 'reviewed'
+  correct_target: string | null
+  note: string | null
+  reviewed_by: string | null
+  doctor_card: { chief_complaint?: string; duration?: string | null } | null
+  priority: 'high' | 'normal' | string
+  doctor_reason: string | null
+}
+
+export interface ReportText {
+  name: string
+  markdown: string
+  date?: string
+  git_sha?: string
+  passed?: boolean
+}
+
 export const authApi = {
   config: () => request<AuthConfig>('GET', '/api/auth/config'),
   login: (email: string, password: string) =>
@@ -174,6 +344,23 @@ export function staffApi(token: string) {
       request<unknown>('POST', `/api/doctor/sessions/${encodeURIComponent(sessionId)}/seen`, undefined, h),
     feedback: (sessionId: string, body: Feedback) =>
       request<unknown>('POST', `/api/doctor/sessions/${encodeURIComponent(sessionId)}/feedback`, body, h),
+    staffFeedback: (score: number, comment?: string) =>
+      request<unknown>('POST', '/api/staff/feedback', comment ? { score, comment } : { score }, h),
+    kpis: () => request<Kpis>('GET', '/api/manager/kpis', undefined, h),
+    governance: () => request<Governance>('GET', '/api/governance/metrics', undefined, h),
+    highRisk: () => request<HighRisk>('GET', '/api/manager/noshow/high-risk', undefined, h),
+    learningPanel: () => request<LearningPanel>('GET', '/api/manager/learning', undefined, h),
+    learningQueue: () =>
+      request<{ items: QueueCase[]; count: number }>('GET', '/api/learning/queue?status=pending', undefined, h),
+    review: (sessionId: string, body: { correct_target: string; note?: string }) =>
+      request<unknown>('POST', `/api/learning/queue/${encodeURIComponent(sessionId)}/review`, body, h),
+    evalReport: () => request<ReportText>('GET', '/api/governance/reports/eval', undefined, h),
+    modelCard: () => request<ReportText>('GET', '/api/governance/reports/model-card', undefined, h),
+    adminSettings: () => request<AdminSettings>('GET', '/api/admin/settings', undefined, h),
+    killSwitch: (on: boolean, reason: string) =>
+      request<AdminSettings>('POST', '/api/admin/kill-switch', { on, reason }, h),
+    switchModel: (model: string, reason: string) =>
+      request<AdminSettings>('POST', '/api/admin/model', { model, reason }, h),
   }
 }
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Final
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import AsyncConnection
@@ -29,6 +29,8 @@ from app.safety.rules import load_rules
 log = logging.getLogger(__name__)
 
 GatewayFactory = Callable[[AsyncEngine], Gateway | None]
+# The live next_step prompt (name, version); the governance tab shows it.
+NEXT_STEP_PROMPT: Final[tuple[str, int]] = ("next_step", 6)
 
 
 def default_gateway(engine: AsyncEngine) -> Gateway | None:
@@ -74,7 +76,7 @@ async def intake_runtime(
             rules=load_rules(),
             gateway=gateway_factory(engine),
             his=lambda: HisClient(his_base_url),
-            next_step_prompt=load_prompt("next_step", 6),
+            next_step_prompt=load_prompt(*NEXT_STEP_PROMPT),
         )
         yield IntakeService(deps, build_graph(deps, AsyncPostgresSaver(pool)))
     finally:
