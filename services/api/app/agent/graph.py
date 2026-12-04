@@ -4,15 +4,18 @@ Flow after consent:
 
     start -> await_complaint -> screen --red flag--> emergency (stop: no more LLM calls)
                                    |
+                                   +--checklist not asked yet--> danger_screen -> await_answer
+                                   |   (all 11 danger signs, code only; a tick fires its rule)
              +---------------------+----------------------+
              | mode "follow_up"    | mode "ai"            | mode "fixed"
              v                     v                      v
       follow_up_next          next_step (1 LLM call)   fixed_next
-       (screen questions,      |  ask -> await_answer    | ask -> await_answer
-        then book: no LLM)     |  done -> summarise      | done -> fixed_summary
+       (book: no LLM)          |  ask -> await_answer    | ask -> await_answer
+                               |  done -> summarise      | done -> fixed_summary
                                |  AI failed -> fixed_next
     await_answer -> screen (every answer is screened BEFORE any next LLM call)
-    summarise (1 LLM call; on failure fixed_summary) -> await_confirm -> book
+    summarise (1 LLM call: the chief complaint only; the patient summary is built in code from
+    the exact questions and answers; on failure fixed_summary) -> await_confirm -> book
 
 Interrupts pause the graph for the kiosk: await_complaint, await_answer, await_confirm. Nodes
 that pause do their side effects only after interrupt() returns, because LangGraph re-runs the
@@ -26,7 +29,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any, Literal, TypedDict
+from typing import Any, Final, Literal, TypedDict
 from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -34,29 +37,42 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 
-from app.agent.guardrails import NextStepContext, validate_next_step, validate_summary
+from app.agent.facts import duration_phrase, facts_for_prompt
+from app.agent.guardrails import (
+    NextStepContext,
+    validate_chief_complaint,
+    validate_next_step,
+    words_not_from_patient,
+)
 from app.agent.questionnaire import (
     TOKEN_PREFIX,
     candidates,
+    checklist_options,
     fixed_questions,
-    follow_up_screen,
+    safety_question_ids,
+    sign_labels,
 )
 from app.agent.schemas import (
     COMPLAINT_QUESTION,
+    DANGER_SCREEN_ID,
+    DANGER_SCREEN_QUESTION,
     EARLY_STOP_PROBABILITY,
     FALLBACK_TARGET,
     FOLLOW_UP_ID,
     FREE_TEXT_ID,
     FREE_TEXT_QUESTION,
+    LLM_TEMPERATURE,
     MAX_QUESTIONS,
     NEXT_STEP_JSON_SCHEMA,
+    NONE_OF_THESE,
+    NOT_SURE_SIGN,
     SUMMARY_JSON_SCHEMA,
     AnswerItem,
+    ChiefComplaintReply,
     DoctorCard,
     NextStepReply,
     QuestionKind,
     QuestionStep,
-    SummaryReply,
     SummaryStep,
     response_format,
 )
@@ -65,8 +81,8 @@ from app.his_adapter.client import IST, HisClient, HisError
 from app.llm.gateway import CallCapExceeded, Gateway, SessionBudget, TokenBudgetExceeded
 from app.llm.prompts import Prompt
 from app.llm.redaction import KnownPII
-from app.questions.bank import Question, QuestionBank
-from app.safety.rules import RedFlagRules
+from app.questions.bank import NEUTRAL_OPTIONS, Question, QuestionBank
+from app.safety.rules import UNSURE_SIGN_ID, RedFlagRules
 
 log = logging.getLogger(__name__)
 
@@ -90,11 +106,14 @@ class IntakeState(TypedDict, total=False):
     pending: dict[str, Any] | None
     last_input: dict[str, Any] | None
     questions_asked: int
+    danger_done: bool  # the danger-sign checklist was answered
     free_text_used: bool
     target_probs: dict[str, float] | None
     llm_calls: int
     tokens: int
     red_flag: list[dict[str, str]] | None
+    priority: list[str] | None  # urgent signs (staff priority tag; no emergency screen)
+    chief_complaint: str | None  # from the AI's stopping reply, checked against the patient's words
     routed_target: str | None
     confidence: float | None
     needs_review: bool
@@ -124,8 +143,12 @@ class AgentDeps:
 # ---- helpers ----------------------------------------------------------------------------------
 
 
-def _asked(state: IntakeState) -> list[str]:
-    return [t["question_id"] for t in state.get("turns", [])]
+def _asked(state: IntakeState, safety_ids: frozenset[str] = frozenset()) -> list[str]:
+    """Question ids already covered; the checklist covers every safety question."""
+    asked = [t["question_id"] for t in state.get("turns", [])]
+    if DANGER_SCREEN_ID in asked:
+        asked += sorted(safety_ids)
+    return asked
 
 
 def _question_turns(state: IntakeState) -> list[dict[str, Any]]:
@@ -156,7 +179,7 @@ def _top(probs: dict[str, float]) -> tuple[str, float]:
 
 
 def _routing(probs: dict[str, float]) -> dict[str, Any]:
-    """Early stop at >= 0.80; otherwise General Medicine, flagged for staff review."""
+    """Early stop at EARLY_STOP_PROBABILITY; otherwise General Medicine, flagged for review."""
     code, value = _top(probs)
     if value >= EARLY_STOP_PROBABILITY:
         return {"routed_target": code, "confidence": value, "needs_review": False}
@@ -168,11 +191,60 @@ def _routing(probs: dict[str, float]) -> dict[str, Any]:
     }
 
 
-def _duration_from_answers(state: IntakeState) -> str | None:
+_UNSURE_CHECKLIST: Final[str] = "unsure on danger sign: the danger-sign checklist"
+
+
+def _priority_text(event: dict[str, str]) -> str:
+    if event["rule_id"] == UNSURE_SIGN_ID:
+        return event["matched"]  # already "unsure on danger sign: <question>"
+    return f"{event['rule_id']} ({event['matched']})"
+
+
+_NOT_AFFIRMED: Final[frozenset[str]] = frozenset(
+    {"no", NONE_OF_THESE.lower(), *(o.lower() for o in NEUTRAL_OPTIONS)}
+)
+
+
+def _duration_from_answers(state: IntakeState, duration_ids: frozenset[str]) -> str | None:
+    """The answer to a "how long" question (bank `fact: duration`); else, if the complaint
+    already gave it plainly (so the question was not asked), the patient's own phrase."""
     for turn in _question_turns(state):
-        if turn["question_id"] == "gm_07":
-            return str(turn["answer"])
-    return None
+        if turn["question_id"] in duration_ids and turn["answer"] not in NEUTRAL_OPTIONS:
+            return str(turn["answer"])  # never "Not sure": that is not a duration
+    return duration_phrase(state.get("complaint", ""))
+
+
+def _priority_review(
+    state: IntakeState, needs_review: bool, reason: str | None
+) -> tuple[bool, str | None]:
+    """Urgent signs flag the session for staff, after any other reason (e.g. low confidence)."""
+    priority = state.get("priority") or []
+    if not priority:
+        return needs_review, reason
+    tag = "priority: " + "; ".join(priority)
+    return True, f"{reason}; {tag}" if reason else tag
+
+
+MIN_BANK_BEFORE_FREE_TEXT: Final[int] = 2
+
+
+def _ai_questions_answered(state: IntakeState) -> int:
+    """Questions answered after the checklist (bank, free text or fixed)."""
+    return sum(1 for t in _question_turns(state) if t["question_id"] != DANGER_SCREEN_ID)
+
+
+def _patient_word_sources(state: IntakeState) -> list[str]:
+    """What the patient said or affirmed: the complaint, free-text and option answers, and the
+    wording of questions answered Yes. A question answered No or Not sure adds nothing, and
+    neither do checklist ticks: danger signs go on the doctor card as the red-flag result, never
+    into the chief complaint (T9)."""
+    sources = [state.get("complaint", "")]
+    for t in _question_turns(state):
+        answer = str(t["answer"])
+        if t["question_id"] == DANGER_SCREEN_ID or answer.lower() in _NOT_AFFIRMED:
+            continue
+        sources.append(t["question"] if answer.lower() == "yes" else answer)
+    return sources
 
 
 def _card(
@@ -184,20 +256,39 @@ def _card(
         answers=[
             AnswerItem(question=t["question"], answer=t["answer"]) for t in _question_turns(state)
         ],
-        red_flag_result="clear: no red-flag rule fired",
+        red_flag_result=(
+            "urgent: " + "; ".join(state.get("priority") or [])
+            if state.get("priority")
+            else "clear: no red-flag rule fired"
+        ),
         routed_target=routed,
         confidence=round(confidence, 4) if confidence is not None else None,
         confirmed_by=None,
     )
 
 
-def _template_summary(state: IntakeState) -> str:
-    count = len(_question_turns(state))
-    return (
-        f"You told us: {state.get('complaint', '')} "
-        f"You answered {count} question{'s' if count != 1 else ''}. "
-        "A staff member will check your details and confirm which doctor you will see."
-    )
+DANGER_SIGNS_TICKED: Final[str] = "Danger signs you ticked:"
+
+
+def render_summary(complaint: str, turns: list[dict[str, Any]]) -> str:
+    """Built in code from the exact questions and answers, as asked: nothing generalised,
+    nothing added, nothing about what was not asked. The checklist is one line: the signs the
+    patient ticked, or "none"."""
+    lines = [f'You told us: "{complaint}"']
+    if turns:
+        lines.append("Your answers:")
+        for t in turns:
+            if t["question_id"] == DANGER_SCREEN_ID:
+                ticked = "none" if t["answer"] == NONE_OF_THESE else t["answer"]
+                lines.append(f"- {DANGER_SIGNS_TICKED} {ticked}")
+            else:
+                lines.append(f"- {t['question']} {t['answer']}")
+    lines.append("A staff member will check these details with you.")
+    return "\n".join(lines)
+
+
+def _patient_summary(state: IntakeState) -> str:
+    return render_summary(state.get("complaint", ""), _question_turns(state))
 
 
 def _top2(probs: dict[str, float] | None) -> list[dict[str, float | str]] | None:
@@ -205,6 +296,41 @@ def _top2(probs: dict[str, float] | None) -> list[dict[str, float | str]] | None
         return None
     ranked = sorted(probs.items(), key=lambda kv: -kv[1])[:2]
     return [{"target": code, "p": round(p, 4)} for code, p in ranked]
+
+
+def flags_from_input(
+    last: dict[str, Any], index: dict[str, Question], labels: dict[str, str], rules: RedFlagRules
+) -> tuple[list[dict[str, str]], list[str]]:
+    """The red-flag events (rule id, what matched) and urgent notes from the newest input. Code
+    only, never the LLM. A ticked sign or a Yes to a danger-sign question fires its rule; free
+    text runs the rules; "Not sure" (ticked, or tapped on a danger-sign question) is never a
+    "No": it gives an urgent staff priority tag."""
+    found: list[dict[str, str]] = []
+    notes: list[str] = []  # urgent questions without a rule (e.g. weight loss)
+    if last.get("kind") == "danger":
+        for label in last.get("ticked") or []:
+            if label == NOT_SURE_SIGN:  # never treated as "No": staff check right away
+                found.append({"rule_id": UNSURE_SIGN_ID, "matched": _UNSURE_CHECKLIST})
+                continue
+            question = index[labels[label]]
+            found.append({"rule_id": str(question.red_flag_id), "matched": f"Ticked: {label}"})
+    elif last.get("kind") == "free_text":
+        for hit in rules.check(str(last.get("text", ""))).hits:
+            found.append({"rule_id": hit.rule_id, "matched": " + ".join(hit.matched)})
+    elif last.get("kind") == "tap" and last.get("text") == "Not sure" and last.get("red_flag_id"):
+        unsure = f"unsure on danger sign: {last.get('question')}"
+        found.append({"rule_id": UNSURE_SIGN_ID, "matched": unsure})
+    elif last.get("kind") == "tap" and last.get("text") == "Yes":
+        if last.get("red_flag_id"):
+            found.append(
+                {
+                    "rule_id": str(last["red_flag_id"]),
+                    "matched": f"Yes to: {last.get('question')}",
+                }
+            )
+        elif last.get("urgent"):
+            notes.append(f"Yes to: {last.get('question')}")
+    return found, notes
 
 
 # ---- graph ------------------------------------------------------------------------------------
@@ -215,6 +341,9 @@ def build_graph(
 ) -> CompiledStateGraph[IntakeState, None, IntakeState, IntakeState]:
     store, bank, rules = deps.store, deps.bank, deps.rules
     index = {q.id: q for q in bank.questions}
+    safety_ids = safety_question_ids(bank)
+    duration_ids = frozenset(q.id for q in bank.questions if q.fact == "duration")
+    labels = sign_labels(bank)
     target_names = bank.targets
     rules_version = str(rules.version)
 
@@ -256,6 +385,7 @@ def build_graph(
         pending = {
             "step": step.model_dump(mode="json"),
             "red_flag_id": question.red_flag_id if question else None,
+            "urgent": bool(question and question.urgent),
         }
         return Command(update={"pending": pending} | (extra or {}), goto="await_answer")
 
@@ -265,6 +395,7 @@ def build_graph(
         update: dict[str, Any] = {
             "turns": [],
             "questions_asked": 0,
+            "danger_done": False,
             "free_text_used": False,
             "llm_calls": 0,
             "tokens": 0,
@@ -301,9 +432,21 @@ def build_graph(
         pending = state["pending"] or {}
         step = pending["step"]
         value = interrupt(step)
+        asked = state.get("questions_asked", 0) + 1
+        if step["question_id"] == DANGER_SCREEN_ID:
+            ticked = [str(v) for v in value.get("selected") or [] if v != NONE_OF_THESE]
+            answer = "; ".join(ticked) if ticked else NONE_OF_THESE
+            turns = await add_turn(state, DANGER_SCREEN_ID, DANGER_SCREEN_QUESTION, answer)
+            await store.record_metrics(state["session_id"], asked, rules_version)
+            return {
+                "turns": turns,
+                "questions_asked": asked,
+                "danger_done": True,
+                "pending": None,
+                "last_input": {"kind": "danger", "ticked": ticked},
+            }
         answer = str(value["answer"])
         turns = await add_turn(state, step["question_id"], step["text"], answer)
-        asked = state.get("questions_asked", 0) + 1
         await store.record_metrics(state["session_id"], asked, rules_version)
         is_free = step["options"] is None
         return {
@@ -317,27 +460,34 @@ def build_graph(
                 "text": answer,
                 "question": step["text"],
                 "red_flag_id": pending.get("red_flag_id"),
+                "urgent": pending.get("urgent", False),
             },
         }
 
     async def screen(
         state: IntakeState,
-    ) -> Command[Literal["emergency", "follow_up_next", "fixed_next", "next_step"]]:
+    ) -> Command[
+        Literal["emergency", "danger_screen", "follow_up_next", "fixed_next", "next_step"]
+    ]:
         """Red-flag check (code, never the LLM) on the newest input, before any LLM call."""
         last = state.get("last_input") or {}
-        events: list[dict[str, str]] = []
-        if last.get("kind") == "free_text":
-            for hit in rules.check(str(last.get("text", ""))).hits:
-                events.append({"rule_id": hit.rule_id, "matched": " + ".join(hit.matched)})
-        elif last.get("kind") == "tap" and last.get("red_flag_id") and last.get("text") == "Yes":
-            events.append(
-                {"rule_id": str(last["red_flag_id"]), "matched": f"Yes to: {last.get('question')}"}
-            )
-        if events:
-            return Command(update={"red_flag": events}, goto="emergency")
+        found, notes = flags_from_input(last, index, labels, rules)
+        events = [e for e in found if not rules.is_urgent(e["rule_id"])]
+        if events:  # any emergency sign wins, urgent ones are recorded with it
+            return Command(update={"red_flag": found}, goto="emergency")
+        urgent = [e for e in found if rules.is_urgent(e["rule_id"])]
+        update: dict[str, Any] = {}
+        if urgent or notes:
+            if urgent:
+                await store.record_urgent(state["session_id"], urgent)
+            priority = list(state.get("priority") or [])
+            priority += [_priority_text(e) for e in urgent] + notes
+            update["priority"] = priority
+        if not state.get("danger_done"):
+            return Command(update=update, goto="danger_screen")
         mode = state.get("mode", "ai")
         goto = {"follow_up": "follow_up_next", "fixed": "fixed_next"}.get(mode, "next_step")
-        return Command(goto=goto)  # type: ignore[arg-type]
+        return Command(update=update, goto=goto)  # type: ignore[arg-type]
 
     async def emergency(state: IntakeState) -> dict[str, Any]:
         events = state.get("red_flag") or []
@@ -347,26 +497,46 @@ def build_graph(
         )
         return {"status": "emergency", "pending": None}
 
-    async def follow_up_next(state: IntakeState) -> Command[Literal["await_answer", "book"]]:
+    async def danger_screen(state: IntakeState) -> Command[Literal["await_answer"]]:
+        """The checklist of all danger signs: always the first question, asked by code."""
+        step = QuestionStep(
+            question_id=DANGER_SCREEN_ID,
+            text=DANGER_SCREEN_QUESTION,
+            options=checklist_options(
+                bank, state.get("complaint", ""), state.get("body_area", "general")
+            ),
+            multi_select=True,
+            kind="danger_screen",
+            number=state.get("questions_asked", 0) + 1,
+        )
+        pending = {"step": step.model_dump(mode="json"), "red_flag_id": None}
+        return Command(update={"pending": pending}, goto="await_answer")
+
+    async def follow_up_next(state: IntakeState) -> Command[Literal["book"]]:
+        """After the checklist came back clear: book the follow-up target (no LLM)."""
         target = str(state["follow_up_target"])
-        remaining = follow_up_screen(bank, target, _asked(state))
-        if remaining and state.get("questions_asked", 0) < MAX_QUESTIONS:
-            return ask(remaining[0], "follow_up_screen", state)
-        card = _card(state, target, None, state.get("complaint", ""), _duration_from_answers(state))
-        summary = _template_summary(state)
+        duration = _duration_from_answers(state, duration_ids)
+        card = _card(state, target, None, state.get("complaint", ""), duration)
+        summary = _patient_summary(state)
+        needs_review, reason = _priority_review(state, False, None)
         await store.save_summary(
             state["session_id"],
             routed_target=target,
             confidence=None,
             top2=None,
-            needs_review=False,
-            review_reason=None,
+            needs_review=needs_review,
+            review_reason=reason,
             patient_summary=summary,
             doctor_card=card.model_dump(mode="json"),
             status="awaiting_confirmation",
         )
         return Command(
-            update={"routed_target": target, "confidence": None, "needs_review": False},
+            update={
+                "routed_target": target,
+                "confidence": None,
+                "needs_review": needs_review,
+                "review_reason": reason,
+            },
             goto="book",
         )
 
@@ -395,17 +565,28 @@ def build_graph(
         except (HisError, LookupError) as exc:
             return to_fixed(f"patient details unavailable for redaction: {type(exc).__name__}")
 
-        asked = _asked(state)
-        free_available = not state.get("free_text_used", False)
-        offered = candidates(bank, asked, probs, state.get("body_area", "general"))
+        asked = _asked(state, safety_ids)
+        # The open question only after at least two bank questions (T9: it scored low early).
+        free_available = (
+            not state.get("free_text_used", False)
+            and _ai_questions_answered(state) >= MIN_BANK_BEFORE_FREE_TEXT
+        )
+        offered = candidates(
+            bank, asked, probs, state.get("body_area", "general"),
+            complaint=state.get("complaint", ""),
+            patient_text=" ".join(_patient_word_sources(state)),
+        )  # fmt: skip
         payload = _llm_payload(state) | {
+            "facts_known": facts_for_prompt(state.get("complaint", "")),
             "questions_left": MAX_QUESTIONS - state.get("questions_asked", 0),
             "free_text_available": free_available,
             "candidate_questions": [
                 {"id": q.id, "text": q.text, "options": q.options} for q in offered
             ],
         }
-        ctx = NextStepContext(frozenset(index), frozenset(asked), free_available)
+        ctx = NextStepContext(
+            frozenset(index), frozenset(asked), free_available, _patient_text(state)
+        )
         budget = SessionBudget(
             UUID(state["session_id"]),
             calls=state.get("llm_calls", 0),
@@ -420,6 +601,7 @@ def build_graph(
                 max_tokens=NEXT_STEP_MAX_TOKENS,
                 response_format=response_format("next_step", NEXT_STEP_JSON_SCHEMA),
                 validate=lambda raw: validate_next_step(raw, ctx),
+                temperature=LLM_TEMPERATURE,
             )
         except (CallCapExceeded, TokenBudgetExceeded):
             return to_fixed(
@@ -441,18 +623,35 @@ def build_graph(
         }
         _, top = _top(new_probs)
         if reply.stop or top >= EARLY_STOP_PROBABILITY:
+            # The stopping reply carries the chief complaint, so no separate summary call. It
+            # must use only the patient's words; otherwise the complaint itself is used.
+            chief = reply.chief_complaint.strip()
+            extra = words_not_from_patient(chief, _patient_word_sources(state)) if chief else []
+            if not chief or extra:
+                log.info("intake: chief complaint from the complaint text (AI words: %s)", extra)
+                chief = state.get("complaint", "")
+            update["chief_complaint"] = chief
             return Command(update=update | _routing(new_probs), goto="summarise")
         if reply.question_id == FREE_TEXT_ID:
             return ask(None, "free_text", state, update)
         return ask(index[reply.question_id], "bank", state, update)
 
     async def fixed_next(state: IntakeState) -> Command[Literal["await_answer", "fixed_summary"]]:
-        remaining = fixed_questions(bank, state.get("body_area", "general"), _asked(state))
+        remaining = fixed_questions(
+            bank, state.get("body_area", "general"), _asked(state, safety_ids)
+        )
         if remaining and state.get("questions_asked", 0) < MAX_QUESTIONS:
             return ask(remaining[0], "fixed", state)
         return Command(goto="fixed_summary")
 
     async def summarise(state: IntakeState) -> Command[Literal["await_confirm", "fixed_summary"]]:
+        chief = state.get("chief_complaint")
+        if chief:  # already written with the AI's stopping reply
+            card = _card(
+                state, str(state["routed_target"]), state.get("confidence"), chief,
+                _duration_from_answers(state, duration_ids),
+            )  # fmt: skip
+            return await finish_summary(state, _patient_summary(state), card, {})
         if deps.gateway is None or await store.kill_switch_on():
             return Command(goto="fixed_summary")
         try:
@@ -460,6 +659,7 @@ def build_graph(
         except (HisError, LookupError):
             return Command(goto="fixed_summary")
         patient_text = _patient_text(state)
+        sources = _patient_word_sources(state)
         budget = SessionBudget(
             UUID(state["session_id"]),
             calls=state.get("llm_calls", 0),
@@ -473,7 +673,8 @@ def build_graph(
                 pii=pii,
                 max_tokens=SUMMARY_MAX_TOKENS,
                 response_format=response_format("summary", SUMMARY_JSON_SCHEMA),
-                validate=lambda raw: validate_summary(raw, patient_text),
+                validate=lambda raw: validate_chief_complaint(raw, patient_text, sources),
+                temperature=LLM_TEMPERATURE,
             )
         except Exception as exc:  # budget, AI failure or guardrail: use the template summary
             log.warning("intake: summary falls back to the template: %s", type(exc).__name__)
@@ -481,17 +682,20 @@ def build_graph(
                 update={"llm_calls": budget.calls, "tokens": budget.tokens}, goto="fixed_summary"
             )
         reply = result.parsed
-        assert isinstance(reply, SummaryReply)
+        assert isinstance(reply, ChiefComplaintReply)
         routed = str(state["routed_target"])
         card = _card(
             state,
             routed,
             state.get("confidence"),
-            reply.doctor_card.chief_complaint,
-            reply.doctor_card.duration or _duration_from_answers(state),
+            reply.chief_complaint,
+            _duration_from_answers(state, duration_ids),
         )
         return await finish_summary(
-            state, reply.patient_summary, card, {"llm_calls": budget.calls, "tokens": budget.tokens}
+            state,
+            _patient_summary(state),
+            card,
+            {"llm_calls": budget.calls, "tokens": budget.tokens},
         )
 
     async def fixed_summary(state: IntakeState) -> Command[Literal["await_confirm"]]:
@@ -510,21 +714,25 @@ def build_graph(
             str(merged["routed_target"]),
             merged.get("confidence"),
             state.get("complaint", ""),
-            _duration_from_answers(state),
+            _duration_from_answers(state, duration_ids),
         )
-        return await finish_summary(merged, _template_summary(state), card, update)
+        return await finish_summary(merged, _patient_summary(state), card, update)
 
     async def finish_summary(
         state: IntakeState, text: str, card: DoctorCard, update: dict[str, Any]
     ) -> Command[Any]:
         routed = card.routed_target
+        needs_review, reason = _priority_review(
+            state, bool(state.get("needs_review")), state.get("review_reason")
+        )
+        update = update | {"needs_review": needs_review, "review_reason": reason}
         await store.save_summary(
             state["session_id"],
             routed_target=routed,
             confidence=state.get("confidence"),
             top2=_top2(state.get("target_probs")),
-            needs_review=bool(state.get("needs_review")),
-            review_reason=state.get("review_reason"),
+            needs_review=needs_review,
+            review_reason=reason,
             patient_summary=text,
             doctor_card=card.model_dump(mode="json"),
             status="awaiting_confirmation",
@@ -533,7 +741,7 @@ def build_graph(
             patient_summary=text,
             routed_target=routed,
             routed_target_name=target_names.get(routed, routed),
-            needs_review=bool(state.get("needs_review")),
+            needs_review=needs_review,
         ).model_dump(mode="json")
         return Command(
             update=update | {"summary": step, "status": "awaiting_confirmation"},
@@ -571,6 +779,7 @@ def build_graph(
         ("await_complaint", await_complaint),
         ("await_answer", await_answer),
         ("screen", screen),
+        ("danger_screen", danger_screen),
         ("emergency", emergency),
         ("follow_up_next", follow_up_next),
         ("next_step", next_step),

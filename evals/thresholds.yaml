@@ -1,0 +1,14 @@
+# Release gates (CLAUDE.md §8 plus the T9 conversation-quality gates).
+# `min`: the value must be at least this; `max`: at most this. CI fails if any gate fails.
+routing_top1: {min: 0.85, label: "Routing top-1 accuracy"}
+routing_top2: {min: 0.95, label: "Routing top-2 accuracy"}
+red_flag_recall: {min: 1.0, label: "Red-flag recall"}
+red_flag_false_alarm: {max: 0.10, label: "Red-flag false-alarm rate (golden normal)"}
+avg_questions: {max: 5.0, label: "Avg questions per session"}
+cost_p95_inr: {max: 0.50, label: "Cost per session p95 (Rs)"}
+latency_p95_ms: {max: 3000, label: "Wait per question p95 (ms)"}
+repeated_questions: {max: 0, label: "Repeated or already-asked questions"}
+relevance_avg: {min: 4.0, label: "Question relevance, judge average (1-5)"}
+relevance_min: {min: 2, label: "Question relevance, lowest judge score"}
+summary_faithfulness: {min: 1.0, label: "Summaries with only the patient's facts"}
+consistency: {min: 0.90, label: "Same top-1 over 3 runs"}

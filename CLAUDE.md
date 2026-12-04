@@ -23,7 +23,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 3. **Human confirms routing.** The agent only *suggests* a department; staff accept or override. Every override is written to `audit_log` with a reason.
 4. **No PII to the LLM.** Only age, sex and symptom text reach the LLM, after Presidio redaction. Names, phones and addresses never enter a prompt or a trace.
 5. **All LLM calls go through `app/llm/gateway.py`** (LiteLLM). Never import a provider SDK anywhere else.
-6. **Hard caps per session:** max 6 follow-up questions (5 from bank + 1 free-form), max 8 LLM calls, token budget enforced in the gateway. Early stop when top department probability ≥ 0.80. Cap hit with low confidence → route to General Medicine and flag for staff review.
+6. **Hard caps per session:** max 6 questions (the danger-sign checklist counts as 1; the rest from the bank, with at most 1 free-form), max 8 LLM calls, token budget 16,000 per session enforced in the gateway. Early stop when top department probability ≥ 0.70. Cap hit with low confidence → route to General Medicine and flag for staff review.
 7. **Never dead-end the kiosk.** Each LLM attempt has a 5 s timeout. A fast error (rate limit, server error) gets one retry on the same model; a timeout, an empty reply or a reply that fails the schema goes straight to the fallback model (another provider); if that also fails → the fixed questionnaire.
 8. **Prompts are files**, in `services/api/app/prompts/` with a version in the filename (e.g. `next_question.v1.md`). Every LLM call logs the prompt version.
 9. **Every task ends with tests passing** and `ruff`, `mypy`, `eslint`, `tsc` clean.
@@ -41,7 +41,7 @@ It **collects, summarises, routes and schedules** OPD patients and integrates wi
 | ML | scikit-learn logistic regression (no-show risk) |
 | Data | Supabase Postgres + Supabase Auth (roles: front_desk, doctor, manager, admin) |
 | Observability | Langfuse (traces, prompt versions, cost); client gets `base_url=LANGFUSE_BASE_URL` explicitly; read traces back via `/api/public/v2/observations` (v1 trace API removed 2026-11-16) |
-| Evals | pytest + DeepEval |
+| Evals | pytest; own suite in `app/evals/` (judge = a different model from the one tested, called through the gateway; DeepEval not used because its judge calls would bypass the gateway, rule 5) |
 | Synthetic data | Faker (`en_IN`) + custom generators, fixed random seed |
 | Hosting (demo) | Vercel (web), Render (API, Docker), Supabase (DB/Auth) |
 | CI/CD | GitHub Actions |
@@ -120,18 +120,22 @@ Simulated HIS (FHIR R4-style): `GET/POST /his/Patient`, `GET /his/Practitioner`,
 State: session_id, age, sex, complaint, body_area, turns[], target_probs{8}, llm_calls, questions_asked, red_flag, status.
 
 Nodes:
-1. `next_step` (LLM, structured output): given complaint + turns, return updated `target_probs` and the next `question_id` from the bank for the leading candidates (or one free-form question, max once). **One LLM call per turn.**
+1. `next_step` (LLM, structured output): given complaint + turns, return updated `target_probs` and the next `question_id` from the bank for the leading candidates (or one free-form question, max once). **One LLM call per turn.** Bank v4 (T9, from the specialist draft; NOT clinically validated) groups questions by complaint (back pain, headache, fits... 15 groups). Code picks the complaint's groups from its words first; the body-area tap adds groups only when the words match none. It offers their questions in phase order (1 easy opening, 2 describe, 3 deciding), only "needs" questions whose words the patient used (every question worded around a symptom, such as "the shaking" or "the attack", needs the patient to have mentioned it). Every question has a neutral option ("Not sure" or "Doesn't apply to me"), so no answer is forced, and a `status` (draft | approved | retired) and `version`: the agent never uses retired questions (`load_bank` leaves them out). Code never offers a safety question (the checklist always asks those), one the complaint already answers (`app/agent/facts.py`: side, duration, body part, sudden onset, matched to the bank's `fact` field, plus `answered_by` patterns; a negated or hedged mention does not count, so it errs on asking), or a repeat (one "how long" answer covers every "how long" question); it offers only questions for the leading 2-3 clinics, and the free-form question only after two answers. Known facts go to the AI as `facts_known`. Temperature 0 where the model accepts it (Claude Haiku 5.5 allows only its default).
 2. `await_answer` (LangGraph interrupt; the API resumes with the answer).
 3. `red_flag_check` (code) → if hit: status=emergency, write `red_flag_events`, stop.
-4. `stop_check` (code): top prob ≥ 0.80 and required fields filled, OR caps hit → summarise; else loop to `next_step`.
-5. `summarise` (LLM, structured): patient-facing plain summary + doctor card (operational fields only).
+4. `stop_check` (code): top prob ≥ 0.70 and required fields filled, OR caps hit → summarise; else loop to `next_step`.
+5. `summarise`: the patient-facing summary is built **in code** from the exact questions and answers (as asked; a "No" is never generalised; nothing the patient did not say). The LLM writes only the doctor card's `chief_complaint`, inside its stopping `next_step` reply (no extra call), and code checks it uses only the patient's own words (complaint, free-text answers, questions answered Yes); if not, the complaint itself is used. Duration comes from the patient's answer or their own phrase in the complaint.
 6. Booking happens on `/confirm` via `his_adapter` (not inside the LLM loop).
 
 ### Red-flag scope (rule 2 applies here)
 
+- **Danger-sign checklist (code, before any LLM call):** right after the complaint, one multi-select screen lists the 11 general danger signs, then the safety questions of every group the complaint words or the body-area tap point to (every group's when none does), plus "None of these". Nothing the complaint says removes a sign. Each tick fires its rule. It counts as 1 of the 6 questions. Safety questions are never offered to the LLM, so recall does not depend on the AI.
+- **Rule levels (rules v4):** `emergency` (default) stops the kiosk and alerts staff. `urgent` (RF-HOTJOINT-01 hot joint with fever, RF-CALFCLOT-01 swollen painful calf) writes `red_flag_events` and an `urgent_flag` audit entry, flags the session for staff review with "priority: ..." after any other reason, and the patient carries on to booking (no emergency screen). An urgent bank question with no rule (e.g. weight loss) adds the same priority tag on a Yes.
+- **"Not sure" is never "No" (T9):** every checklist offers "I am not sure about one of these"; ticking it, or answering "Not sure" to a danger-sign question, records `UNSURE-DANGER-SIGN` and gives an urgent staff priority tag ("unsure on danger sign: ..."), with no emergency screen. A real sign ticked with it still fires its emergency rule.
+- Checklist ticks never go into the chief complaint (they are on the doctor card as the red-flag result), and a "Not sure" answer is never used as the duration.
 - Red-flag rules run on **free-text answers only**. Question wording is never scanned.
-- A question-bank item may carry an optional `red_flag_id`. A **"Yes" tap** on that item triggers that rule.
-- A **"No" tap never triggers** a rule.
+- A question-bank item may carry an optional `red_flag_id`. Ticking its sign on the checklist triggers that rule.
+- An unticked sign (or "None of these") **never triggers** a rule.
 - Rules have no negation handling ("no chest pain" can fire), so recall comes first. The false-alarm rate on normal golden cases is gated in §8.
 
 ### Follow-up shortcut (T8)
@@ -140,7 +144,7 @@ Runs after check-in and before consent-driven intake:
 1. Call `his_adapter.get_visit_history(patient_id)` (past visits only; date, routing target, practitioner, status; no clinical content).
 2. Eligible if the most recent visit with status `fulfilled` is 30 days or fewer before today (Asia/Kolkata date). Inclusive: day 30 is asked, day 31 is not.
 3. If eligible, ask: "Is this a follow-up for your <department> visit?" (`<department>` is that visit's routing target).
-4. **Yes:** run the red-flag screen (rule 2) on the screen's answers first. If clear, book a slot for the same routing target via `find_slots` and `book_appointment`, then go to summary. If a red flag fires, follow the emergency path instead.
+4. **Yes:** run the danger-sign checklist (rule 2) first. If clear, book a slot for the same routing target via `find_slots` and `book_appointment`, then go to summary. If a red flag fires, follow the emergency path instead.
 5. **No, or not eligible:** continue with normal intake.
 
 The follow-up answer is stored as an intake turn. It adds no field to the doctor card. The routed target of a follow-up still goes to the staff queue for accept or override (rule 3).
@@ -179,8 +183,9 @@ make run       # uvicorn with reload (runs runtime-role first)
 cd services/api && uv sync && uv run pytest && uv run ruff check . && uv run mypy app tests
 uv run uvicorn app.main:app --reload
 PYTHONPATH=services/api uv run --project services/api python -m data.generators.seed --seed 42
-# evals
-uv run pytest evals -m eval
+# evals (T9): scripted (no cost) / real providers (paid, capped at Rs 40); report in evals/reports/
+make eval
+make eval-real
 # frontend
 cd apps/web && npm i && npm run dev && npm run lint && npm run typecheck
 ```

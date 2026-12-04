@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 
 MAX_CALLS_PER_SESSION: Final[int] = 8
 TRIES_PER_MODEL: Final[int] = 2  # the second try only after a fast provider error
-TOKEN_BUDGET_PER_SESSION: Final[int] = 12_000
+TOKEN_BUDGET_PER_SESSION: Final[int] = 16_000
 DEFAULT_MAX_OUTPUT_TOKENS: Final[int] = 400
 _CHARS_PER_TOKEN: Final[int] = 4  # rough estimate for the pre-call budget check
 
@@ -66,6 +66,13 @@ _PROVIDER_PARAMS: Final[dict[str, dict[str, Any]]] = {
     "openai/": {"reasoning_effort": "none"},
     "gemini/": {"reasoning_effort": "none"},
 }
+# Models that accept only their default sampling: Claude Haiku 5.5 returns 400 for a
+# non-default temperature, so the gateway leaves it out for them.
+_DEFAULT_SAMPLING_ONLY: Final[tuple[str, ...]] = ("anthropic/",)
+
+
+def accepts_temperature(model: str) -> bool:
+    return not model.startswith(_DEFAULT_SAMPLING_ONLY)
 
 
 class LLMError(Exception):
@@ -265,8 +272,10 @@ class Gateway:
         response_format: dict[str, Any] | None = None,
         models: Sequence[str] | None = None,
         validate: Callable[[str], object] | None = None,
+        temperature: float | None = None,
     ) -> LLMResult:
         """Send one prompt. `models` overrides the attempt plan (each model tried once).
+        `temperature` (e.g. 0 for steadier routing) is sent to the models that accept it.
 
         `validate` checks each reply; if it raises, that attempt failed and the next model runs.
         """
@@ -306,6 +315,11 @@ class Gateway:
                             num_retries=0,
                             **provider_params(model),
                             **({"response_format": response_format} if response_format else {}),
+                            **(
+                                {"temperature": temperature}
+                                if temperature is not None and accepts_temperature(model)
+                                else {}
+                            ),
                         )
                 except Exception as exc:  # any provider failure
                     last_error = exc

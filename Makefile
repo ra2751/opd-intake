@@ -2,7 +2,7 @@
 # Supabase is used only with MIGRATE_TARGET=supabase, and never for downgrades.
 API := services/api
 
-.PHONY: db test check migrate seed run runtime-role
+.PHONY: db test check migrate seed run runtime-role eval eval-real
 
 db:
 	docker compose up -d --wait
@@ -26,3 +26,11 @@ run: runtime-role
 # RUNTIME_DATABASE_URL to .env (value never printed). Rerun after the container restarts.
 runtime-role: migrate
 	cd $(API) && uv run python -m app.db.runtime_role
+
+# T9 eval suite on the LOCAL database. `eval` uses a scripted provider (no cost); `eval-real`
+# makes paid calls (about Rs 15, capped at Rs 40) and writes the report to evals/reports/.
+eval: runtime-role
+	cd $(API) && uv run python -m app.evals.run
+
+eval-real: runtime-role
+	cd $(API) && uv run python -m app.evals.run --real --confirm-real-calls --max-cost-inr 40

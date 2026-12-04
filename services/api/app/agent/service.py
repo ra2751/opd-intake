@@ -25,6 +25,7 @@ from app.agent.questionnaire import follow_up_target
 from app.agent.schemas import (
     BODY_AREAS,
     FRONT_DESK_MESSAGE,
+    NONE_OF_THESE,
     AnswerRequest,
     BookedStep,
     CheckInExisting,
@@ -211,6 +212,19 @@ class IntakeService:
         if waiting.get("type") != "question" or waiting.get("question_id") != request.question_id:
             raise KioskError(409, "That is not the question being asked now.")
         options = waiting.get("options")
+        if waiting.get("multi_select"):
+            selected = request.selected
+            if request.answer is not None or not selected:
+                raise KioskError(422, "Please tick the signs you have, or None of these.")
+            if any(item not in (options or []) for item in selected) or len(set(selected)) != len(
+                selected
+            ):
+                raise KioskError(422, "Please choose from the list shown.")
+            if NONE_OF_THESE in selected and len(selected) > 1:  # "not sure" goes with signs
+                raise KioskError(422, "None of these cannot be ticked with another sign.")
+            return await self._resume(session_id, {"selected": selected})
+        if request.answer is None or request.selected is not None:
+            raise KioskError(422, "Please answer the question shown.")
         if options is not None and request.answer not in options:
             raise KioskError(422, "Please choose one of the answers shown.")
         return await self._resume(session_id, {"answer": request.answer})

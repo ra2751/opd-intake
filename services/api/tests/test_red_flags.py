@@ -72,6 +72,34 @@ POSITIVES: list[tuple[str, str]] = [
     ("RF-MENINGITIS-01", "I have a headache and my neck is stiff"),
     ("RF-MENINGITIS-01", "I cant bend my neck and I have a high temperature"),
     ("RF-MENINGITIS-01", "stif neck with a fevr"),  # typos
+    # v4: back pain with bladder or bowel trouble
+    ("RF-CAUDA-01", "back pain and I cannot control my urine since today"),
+    ("RF-CAUDA-01", "lower back pain, now numbness between my legs"),
+    ("RF-CAUDA-01", "my back hurts and I cant contrl my bowels"),  # typo
+    # v4: neck injury
+    ("RF-NECKINJURY-01", "neck pain after a road accident"),
+    ("RF-NECKINJURY-01", "I fell down the stairs and my neck hurts"),
+    ("RF-NECKINJURY-01", "whiplash in my neck from a crsh"),  # typo
+    # v4: open or deformed fracture
+    ("RF-FRACTURE-01", "I fell and my wrist is bent out of shape"),
+    ("RF-FRACTURE-01", "the bone is sticking out of my leg"),
+    ("RF-FRACTURE-01", "my finger looks defromed after the fall"),  # typo
+    # v4: sudden vision loss
+    ("RF-VISION-01", "suddenly I cannot see from one eye"),
+    ("RF-VISION-01", "double vision since this morning"),
+    ("RF-VISION-01", "lost my sight in one eye just now"),
+    # v4: rapidly spreading weakness
+    ("RF-WEAKNESS-01", "both legs became weak suddenly"),
+    ("RF-WEAKNESS-01", "weakness in my legs is spreading quickly"),
+    ("RF-WEAKNESS-01", "my legs are weak since yesterday, I cannot walk"),
+    # v4 urgent: hot joint with fever
+    ("RF-HOTJOINT-01", "my knee is hot and swollen and I have a fever"),
+    ("RF-HOTJOINT-01", "red painful ankle with high temperature"),
+    ("RF-HOTJOINT-01", "my big toe joint is red and I feel feverish"),
+    # v4 urgent: swollen painful calf
+    ("RF-CALFCLOT-01", "my left calf is swollen and painful"),
+    ("RF-CALFCLOT-01", "swelling in my calf, it is warm and tender"),
+    ("RF-CALFCLOT-01", "lower leg swollen and red"),
 ]
 
 # Per-rule negatives: near-misses that must not fire that rule.
@@ -120,6 +148,35 @@ NEGATIVES_BY_RULE: dict[str, list[str]] = {
         "stiff neck after sleeping badly",  # stiff neck alone
         "my neck is stiff from the computer",  # stiff neck alone
         "fever and headache since yesterday",  # fever and headache, no stiff neck
+    ],
+    "RF-CAUDA-01": [
+        "back pain for a week after lifting",  # back pain alone
+        "burning when I pass urine since two days",  # urine trouble, no back pain
+    ],
+    "RF-NECKINJURY-01": [
+        "neck pain from working at the computer",  # no fall or accident
+        "my neck feels stiff and I feel tired",  # 'feel' is not 'fell'
+        "I had a fall and my knee hurts",  # a fall, not the neck
+    ],
+    "RF-FRACTURE-01": [
+        "I twisted my ankle and it is swollen",  # injury, no deformity
+        "I am out of shape and get tired walking",  # unfit, not a bent bone
+    ],
+    "RF-VISION-01": [
+        "blurred vision when reading for a few months",  # slow, not sudden loss
+        "I cannot see well at night for years",  # cant see, nothing sudden
+    ],
+    "RF-WEAKNESS-01": [
+        "my legs feel weak over the last few months",  # slow; 'last' is not 'fast'
+        "my left leg is weak since last week",  # one leg, nothing sudden or spreading
+    ],
+    "RF-HOTJOINT-01": [
+        "my knee is swollen and painful when I climb stairs",  # no heat, no fever
+        "fever and body pain since two days",  # fever, no hot joint
+    ],
+    "RF-CALFCLOT-01": [
+        "cramps in my calf at night",  # calf, not swollen
+        "half my leg feels swollen and painful",  # 'half' is not 'calf'
     ],
 }
 
@@ -195,17 +252,32 @@ def test_every_rule_family_is_in_the_brief() -> None:
         "loss of consciousness",
         "heavy bleeding",
         "stiff neck with fever or headache",
+        "back pain with bladder or bowel trouble",
+        "neck injury",
+        "open or deformed fracture",
+        "sudden vision loss",
+        "rapidly spreading weakness",
+        "hot joint with fever",
+        "swollen painful calf",
     }
+
+
+def test_only_hot_joint_and_calf_clot_are_urgent() -> None:
+    """Urgent = a staff priority tag, no emergency screen. Every other rule is an emergency."""
+    urgent = {r.id for r in RULES.rules if r.level == "urgent"}
+    assert urgent == {"RF-HOTJOINT-01", "RF-CALFCLOT-01"}
+    assert all(r.level == "emergency" for r in RULES.rules if r.id not in urgent)
+    assert RULES.is_urgent("RF-CALFCLOT-01") and not RULES.is_urgent("RF-CAUDA-01")
 
 
 def test_file_header_and_version() -> None:
     data = yaml.safe_load(Path(RULES_PATH).read_text(encoding="utf-8"))
     assert data["header"] == "not clinically validated — demo only"
-    assert RULES.version == data["version"] == 3
+    assert RULES.version == data["version"] == 4
 
 
 def test_result_reports_rules_version() -> None:
-    assert RULES.check("I cant breathe").rules_version == 3
+    assert RULES.check("I cant breathe").rules_version == 4
 
 
 def test_apostrophes_and_case_are_ignored() -> None:

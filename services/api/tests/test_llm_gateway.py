@@ -480,3 +480,15 @@ def test_all_replies_rejected_raises_llm_unavailable() -> None:
         _run(
             _gateway(FakeProvider()).complete(SessionBudget(uuid4()), PROMPT, "x", validate=reject)
         )
+
+
+def test_temperature_goes_only_to_models_that_accept_it() -> None:
+    provider = FakeProvider("ok", "ok", "ok")
+    budget = SessionBudget(uuid4())
+    gw = _gateway(provider)
+    _run(gw.complete(budget, PROMPT, "knee pain", temperature=0, models=[FALLBACK_MODEL]))
+    _run(gw.complete(budget, PROMPT, "knee pain", temperature=0, models=[PRIMARY_MODEL]))
+    _run(gw.complete(budget, PROMPT, "knee pain", models=[FALLBACK_MODEL]))
+    assert provider.calls[0]["temperature"] == 0  # GPT-6 Luna accepts it
+    assert "temperature" not in provider.calls[1]  # Claude Haiku 5.5: default sampling only
+    assert "temperature" not in provider.calls[2]

@@ -1,14 +1,31 @@
-# Question bank for the OPD intake (CLAUDE.md §7). Worded the way a receptionist would ask.
+# Question bank v4 for the OPD intake (CLAUDE.md §7), merged from
+# question_bank_v2_specialist.yaml (specialist-style history taking, AI-drafted).
 #
-# separates: the routing targets this question helps tell apart.
-# red_flag_id: a "Yes" tap triggers that rule. A "No" tap never triggers it, and question
-#              wording is never scanned for red flags (CLAUDE.md §7, red-flag scope).
-# options: default is Yes / No.
+# NOT CLINICALLY VALIDATED. Must be reviewed and signed off by an orthopaedic surgeon, a
+# neurologist and a physician before any real patient sees these questions. Demo use only.
 #
-# Wording rule: plain words a school student understands; explain any medical term in brackets.
-# Demo content, not clinically validated.
+# groups:      complaint groups (how a nurse thinks); `match` is a regex on the complaint and
+#              `areas` the body-area taps that bring the group in. Code picks the groups.
+# phase:       1 easy opening, 2 describe the problem, 3 deciding question; offered in order.
+#              safety = a danger sign: always on the checklist (general signs for everyone, a
+#              group's signs whenever the group may apply), never offered to the AI or filtered.
+# separates:   the routing targets this question helps choose between (its group's targets).
+# red_flag_id: ticking the sign fires that rule (app/safety/red_flags.yaml).
+# urgent:      a Yes (or a tick) gives staff a priority tag; no emergency screen.
+# needs:       only offered if the complaint or answers mention one of these words.
+# fact:        the complaint already answers it when code reads that fact (app/agent/facts.py).
+# answered_by: a regex on the complaint; a plain (not negated or hedged) match means already
+#              answered, so it is not offered. Never set on a safety question.
+# label:       the checklist wording of a safety question.
+# options:     every question has a neutral option ("Not sure" or "Doesn't apply to me"), so no
+#              patient is forced to pick an answer that is not true for them.
+# status:      draft | approved | retired, and version (bumped when the wording changes). The
+#              agent uses only draft and approved questions, never retired ones. All are draft
+#              until a clinician signs them off.
+#
+# Plain-English rule: a school student should understand every question.
 
-version: 1
+version: 4
 targets:
   GM: General Medicine
   ORTHO: Orthopaedics (bones and joints)
@@ -18,274 +35,2449 @@ targets:
   NEURO_MOVEMENT: Neurology (brain and nerves) - shaking and movement
   NEURO_HEADACHE: Neurology (brain and nerves) - headache
   NEURO_NEUROMUSCULAR: Neurology (brain and nerves) - nerves and muscles
-
+groups:
+  back_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR, GM]
+    match: '\bback\b|spine|sciatica'
+    areas: [back]
+  neck_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR, GM]
+    match: '\bneck\b'
+    areas: [back]
+  joint_pain:
+    targets: [ORTHO, GM]
+    match: '\bknees?\b|\bhips?\b|ankle|\bjoints?\b|\btoes?\b|\blegs? (?:hurts?|pain)|\bleg\b|calf|\bfoot\b|\bfeet\b'
+    areas: [leg]
+  shoulder_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR]
+    match: 'shoulder'
+    areas: [arm]
+  hand_wrist_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR]
+    match: '\bhands?\b|wrist|fingers?|thumb|\bgrip\b'
+    areas: [arm]
+  injury:
+    targets: [ORTHO, GM]
+    match: '\bfell\b|\bfall\b|fallen|accident|injur\w*|twist\w*|sprain\w*|\bhurt (?:my|it)\b|\bhit (?:my|by)\b|playing|sports?|cricket|football|lifting'
+    areas: []
+  headache:
+    targets: [NEURO_HEADACHE, NEURO_STROKE, GM]
+    match: 'head ?aches?|migraine|head pain|pain (?:on|in) (?:the |my )?(?:\w+ )?(?:side of )?(?:my |the )?head|\bhead\b'
+    areas: [head]
+  stroke_symptoms:
+    targets: [NEURO_STROKE, NEURO_NEUROMUSCULAR, GM]
+    match: 'dizz\w*|giddy|vertigo|unsteady|\bface\b|droop\w*|speech|slurr\w*|\bwords\b|one side|left side|right side|vision|\beyes?\b|blurr\w*|confus\w*|sudden\w* weak'
+    areas: []
+  fits_blackouts:
+    targets: [NEURO_EPILEPSY, CARDIO, GM]
+    match: 'dizzy when (?:i )?stand\w*|\bfits?\b|seizures?|convuls\w*|blackout|blacked out|faint\w*|passed out|attacks?|\bspells?\b|episodes?|jerk\w*|tongue|unconscious|staring'
+    areas: []
+  tremor_slowness:
+    targets: [NEURO_MOVEMENT, NEURO_NEUROMUSCULAR, GM]
+    match: 'tremor\w*|trembl\w*|shak\w*|\bslow\w*|stiff\w*|shuffl\w*|small steps|short steps|\bfall\w*|\bfell\b|balance|unsteady|dreams?|in my sleep|smell|forgetful|memory'
+    areas: []
+  numbness_weakness:
+    targets: [NEURO_NEUROMUSCULAR, NEURO_STROKE, ORTHO]
+    match: 'numb\w*|tingl\w*|burning|weak\w*|cramps?|wasting|thinner|drop\w* things|eyelids?|double vision|pins and needles|swallow\w*'
+    areas: []
+  fever_cold_cough:
+    targets: [GM, CARDIO]
+    match: 'fever\w*|\bcold\b|cough\w*|sore throat|runny nose|\bflu\b|temperature|body (?:pain|ache)|unwell|tired'
+    areas: [general]
+  stomach:
+    targets: [GM]
+    match: 'stomach|tummy|acid\w*|loose motions?|diarrho?ea|vomit\w*|constipat\w*|stools?|belly|abdomen|\bmeal\b|indigestion'
+    areas: [abdomen]
+  urine:
+    targets: [GM]
+    match: 'urine|urinat\w*|peeing|bladder'
+    areas: [abdomen]
+  chest_discomfort:
+    targets: [CARDIO, GM]
+    match: 'chest|heart|palpitat\w*|breathless\w*|short of breath|racing|blood pressure|\bbp\b'
+    areas: [chest]
 questions:
-  # ---- General Medicine ----
-  - id: gm_01
-    text: Do you have a fever, or do you feel hot and shivery?
-    separates: [GM]
-  - id: gm_02
-    text: Do you have a cough or a sore throat?
-    separates: [GM]
-  - id: gm_03
-    text: Do you have stomach pain, loose motions or vomiting?
-    separates: [GM]
-  - id: gm_04
-    text: Does it burn when you pass urine, or do you need to go often?
-    separates: [GM]
-  - id: gm_05
-    text: Have you felt very tired or weak for many days?
-    separates: [GM]
-  - id: gm_06
-    text: Do you have a cold or a runny nose?
-    separates: [GM]
-  - id: gm_07
-    text: How long have you had this problem?
-    options: [Less than 2 days, 2 to 7 days, More than a week]
-    separates: [GM, NEURO_HEADACHE]
-  - id: gm_08
-    text: Did you faint or pass out?
-    separates: [GM]
-    red_flag_id: RF-CONSCIOUS-01
-  - id: gm_09
-    text: Are you bleeding heavily, or are you coughing up or vomiting blood?
-    separates: [GM]
-    red_flag_id: RF-BLEED-01
+  # ---- general danger signs: on every checklist (kept ids and rule ids) ----
   - id: gm_10
     text: Are you struggling so badly to breathe that you cannot speak in full sentences?
-    separates: [GM, CARDIO]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    - CARDIO
     red_flag_id: RF-BREATH-01
-
-  # ---- Cardiology ----
-  - id: ca_01
-    text: Do you have chest pain, chest pressure or a tight chest?
-    separates: [CARDIO]
-  - id: ca_02
-    text: Does the chest pain come on when you walk, climb stairs or do hard work?
-    separates: [CARDIO]
-  - id: ca_03
-    text: Do you get breathless when you lie flat or wake up at night?
-    separates: [CARDIO, GM]
-  - id: ca_04
-    text: Are your legs or ankles swollen?
-    separates: [CARDIO]
-  - id: ca_05
-    text: Do you feel your heart racing or pounding?
-    separates: [CARDIO]
-  - id: ca_06
-    text: Do you have high blood pressure?
-    separates: [CARDIO, NEURO_STROKE]
-  - id: ca_07
-    text: Have you had a heart problem, heart attack or heart operation before?
-    separates: [CARDIO]
-  - id: ca_08
-    text: Do you feel dizzy when you stand up?
-    separates: [CARDIO, GM]
+    covers:
+    - fc_05
+    status: draft
+    version: 1
+  - id: gm_08
+    text: Did you faint or pass out?
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    red_flag_id: RF-CONSCIOUS-01
+    covers:
+    - oi_06
+    status: draft
+    version: 1
+  - id: gm_09
+    text: Are you bleeding heavily, or are you coughing up or vomiting blood?
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    red_flag_id: RF-BLEED-01
+    covers:
+    - fc_05
+    - sm_05
+    status: draft
+    version: 1
   - id: ca_09
     text: Does the chest pain spread to your arm, jaw, shoulder, neck or back?
-    separates: [CARDIO]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
     red_flag_id: RF-CARDIAC-01
+    covers:
+    - cd_05
+    status: draft
+    version: 1
   - id: ca_10
     text: Are you short of breath together with the chest pain?
-    separates: [CARDIO]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
     red_flag_id: RF-CARDIAC-02
-
-  # ---- Orthopaedics ----
-  - id: or_01
-    text: Do you have pain in a joint, like your knee, hip, shoulder or ankle?
-    separates: [ORTHO]
-  - id: or_02
-    text: Did you hurt yourself in a fall, an accident or while lifting something?
-    separates: [ORTHO]
-  - id: or_03
-    text: Is there swelling or redness around a joint?
-    separates: [ORTHO]
-  - id: or_04
-    text: Do you have back or neck pain that does not go away?
-    separates: [ORTHO]
-  - id: or_05
-    text: Is it hard to put weight on your leg or to use your arm?
-    separates: [ORTHO]
-  - id: or_06
-    text: Is your joint stiff when you wake up in the morning?
-    separates: [ORTHO]
-  - id: or_07
-    text: Do you have pain in your hand, wrist or fingers?
-    separates: [ORTHO]
-  - id: or_08
-    text: Does a joint or a bone look out of shape?
-    separates: [ORTHO]
-  - id: or_09
-    text: Have you had surgery on a bone or joint before?
-    separates: [ORTHO]
-  - id: or_10
-    text: Where is the pain?
-    options: [Knee, Hip, Back or neck, Shoulder, Hand or foot]
-    separates: [ORTHO]
-
-  # ---- Neurology (stroke) ----
+    covers:
+    - cd_05
+    status: draft
+    version: 1
   - id: ns_01
     text: Has one side of your face drooped?
-    separates: [NEURO_STROKE]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
     red_flag_id: RF-STROKE-01
+    covers:
+    - st_06
+    status: draft
+    version: 1
   - id: ns_02
     text: Is your speech slurred, or is it hard for people to understand you?
-    separates: [NEURO_STROKE]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
     red_flag_id: RF-STROKE-02
+    covers:
+    - st_07
+    status: draft
+    version: 1
   - id: ns_03
     text: Is one side of your body suddenly weak or numb?
-    separates: [NEURO_STROKE]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
     red_flag_id: RF-STROKE-03
-  - id: ns_04
-    text: Did the problem come on suddenly?
-    separates: [NEURO_STROKE, NEURO_HEADACHE]
-  - id: ns_05
-    text: Do you have trouble seeing out of one or both eyes?
-    separates: [NEURO_STROKE]
-  - id: ns_06
-    text: Have you had a stroke, or a mini stroke (a short stroke that gets better by itself)?
-    separates: [NEURO_STROKE]
-  - id: ns_07
-    text: Do you have trouble with balance or walking steadily?
-    separates: [NEURO_STROKE, NEURO_MOVEMENT]
-  - id: ns_08
-    text: Do you have diabetes or high blood pressure?
-    separates: [NEURO_STROKE, CARDIO]
-  - id: ns_09
-    text: Do you have trouble finding words or understanding what people say?
-    separates: [NEURO_STROKE]
-  - id: ns_10
-    text: Which side of the body is affected?
-    options: [Left, Right, Both, Not sure]
-    separates: [NEURO_STROKE, NEURO_NEUROMUSCULAR]
-
-  # ---- Neurology (fits) ----
-  - id: ne_01
-    text: Have you ever had a fit (seizure)?
-    separates: [NEURO_EPILEPSY]
+    covers:
+    - st_06
+    status: draft
+    version: 1
   - id: ne_02
     text: Is the fit still going on right now?
-    separates: [NEURO_EPILEPSY]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
     red_flag_id: RF-SEIZURE-01
-  - id: ne_03
-    text: Do you stare blankly and lose track of time for a few seconds?
-    separates: [NEURO_EPILEPSY]
-  - id: ne_04
-    text: Do your arms or legs jerk or shake when you cannot control them?
-    separates: [NEURO_EPILEPSY, NEURO_MOVEMENT]
-  - id: ne_05
-    text: Do you wet yourself or bite your tongue during an attack?
-    separates: [NEURO_EPILEPSY]
-  - id: ne_06
-    text: Are you taking medicine for fits now?
-    separates: [NEURO_EPILEPSY]
-  - id: ne_07
-    text: Has someone seen you have an attack and told you about it?
-    separates: [NEURO_EPILEPSY]
-  - id: ne_08
-    text: Do you notice a strange smell or feeling before an attack?
-    separates: [NEURO_EPILEPSY, NEURO_HEADACHE]
-  - id: ne_09
-    text: Do your attacks happen while you are asleep?
-    separates: [NEURO_EPILEPSY]
-  - id: ne_10
-    text: Have you missed doses of your fit medicine?
-    separates: [NEURO_EPILEPSY]
-
-  # ---- Neurology (movement) ----
-  - id: nm_01
-    text: Does your hand shake when it is resting?
-    separates: [NEURO_MOVEMENT]
-  - id: nm_02
-    text: Have you become slower in everything you do?
-    separates: [NEURO_MOVEMENT]
-  - id: nm_03
-    text: Is your walk stiff, or do you shuffle when you walk?
-    separates: [NEURO_MOVEMENT]
-  - id: nm_04
-    text: Are your arms or legs stiff?
-    separates: [NEURO_MOVEMENT]
-  - id: nm_05
-    text: Have you lost your sense of smell?
-    separates: [NEURO_MOVEMENT]
-  - id: nm_06
-    text: Do you act out your dreams or shout in your sleep?
-    separates: [NEURO_MOVEMENT]
-  - id: nm_07
-    text: Have you had constipation (hard stools, or not passing stool for days) for a long time?
-    separates: [NEURO_MOVEMENT, GM]
-  - id: nm_08
-    text: Do you lose your balance and fall often?
-    separates: [NEURO_MOVEMENT, NEURO_STROKE]
-  - id: nm_09
-    text: Does the shaking get worse when you use your hand?
-    separates: [NEURO_MOVEMENT]
-  - id: nm_10
-    text: Have you started a new medicine recently?
-    separates: [NEURO_MOVEMENT]
-
-  # ---- Neurology (headache) ----
-  - id: nh_01
-    text: Do you get headaches again and again?
-    separates: [NEURO_HEADACHE]
-  - id: nh_02
-    text: Is the headache on one side of your head?
-    separates: [NEURO_HEADACHE]
-  - id: nh_03
-    text: Does the headache throb or pulse?
-    separates: [NEURO_HEADACHE]
-  - id: nh_04
-    text: Does light or noise make the headache worse?
-    separates: [NEURO_HEADACHE]
-  - id: nh_05
-    text: Do you feel sick to your stomach, or do you vomit with the headache?
-    separates: [NEURO_HEADACHE, GM]
-  - id: nh_06
-    text: Do you see zig-zag lights or blind spots before the headache?
-    separates: [NEURO_HEADACHE]
+    covers:
+    - sz_09
+    status: draft
+    version: 1
   - id: nh_07
     text: Did the headache start suddenly, like the worst headache of your life?
-    separates: [NEURO_HEADACHE]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
     red_flag_id: RF-HEADACHE-01
+    covers:
+    - hd_09
+    status: draft
+    version: 1
   - id: nh_08
     text: Is your neck stiff, along with a fever or a headache?
-    separates: [NEURO_HEADACHE, GM]
+    phase: safety
+    groups:
+    - general
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    - GM
     red_flag_id: RF-MENINGITIS-01
-  - id: nh_09
-    text: Do you get headaches several days a week?
-    separates: [NEURO_HEADACHE]
-  - id: nh_10
-    text: Do you take painkillers for headache more than twice a week?
-    separates: [NEURO_HEADACHE]
-
-  # ---- Neurology (nerves and muscles) ----
-  - id: nn_01
-    text: Is your muscle weakness getting worse over weeks or months?
-    separates: [NEURO_NEUROMUSCULAR]
-  - id: nn_02
-    text: Do your eyelids droop, or do you see double?
-    separates: [NEURO_NEUROMUSCULAR]
-  - id: nn_03
-    text: Is the weakness worse by the evening?
-    separates: [NEURO_NEUROMUSCULAR]
-  - id: nn_04
-    text: Is it hard to lift your arms above your head or to climb stairs?
-    separates: [NEURO_NEUROMUSCULAR, ORTHO]
-  - id: nn_05
-    text: Do you have numbness, tingling or burning in your hands or feet?
-    separates: [NEURO_NEUROMUSCULAR, GM]
-  - id: nn_06
-    text: Does a muscle look smaller than it used to?
-    separates: [NEURO_NEUROMUSCULAR]
-  - id: nn_07
-    text: Is the weakness the same on both sides of your body?
-    separates: [NEURO_NEUROMUSCULAR]
+    covers:
+    - on_06
+    - hd_10
+    status: draft
+    version: 1
+  # ---- back_pain ----
+  - id: ob_01
+    text: How long have you had this back pain?
+    phase: 1
+    groups:
+    - back_pain
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    fact: duration
+    status: draft
+    version: 1
+  - id: ob_02
+    text: How did the pain start?
+    phase: 1
+    groups:
+    - back_pain
+    options:
+    - Slowly, no clear reason
+    - After lifting, bending or a fall
+    - Suddenly, without a reason
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    answered_by: lift\w*|bend\w*|\bfell\b|\bfall\w*|slept|twist\w*|sudden\w*
+    status: draft
+    version: 1
+  - id: ob_03
+    text: Does the pain go down into one or both legs?
+    phase: 2
+    groups:
+    - back_pain
+    options:
+    - 'No'
+    - Down one leg
+    - Down both legs
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    answered_by: (?:down|into|to) (?:my |the )?(?:left |right |one |both )?(?:legs?|foot|feet)|sciatica
+    status: draft
+    version: 1
+  - id: ob_04
+    text: Is it worse when you sit or bend, and better when you walk or lie down?
+    phase: 2
+    groups:
+    - back_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    answered_by: (?:worse|hurts?) (?:when|if) (?:i )?(?:sit|bend)\w*|when i sit
+    status: draft
+    version: 1
+  - id: ob_05
+    text: Do you feel numbness, tingling or weakness in your leg or foot?
+    phase: 3
+    groups:
+    - back_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: numb\w*|tingl\w*|pins and needles
+    status: draft
+    version: 1
+  - id: ob_06
+    text: Is the pain worse at night or when you are resting?
+    phase: 3
+    groups:
+    - back_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    urgent: true
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    answered_by: (?:worse|wakes? me)[^.]{0,20}night|at night
+    status: draft
+    version: 1
+  - id: ob_07
+    text: Do you have fever or weight loss without trying, along with the back pain?
+    phase: 3
+    groups:
+    - back_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    urgent: true
+    answered_by: fever\w*|weight loss|losing weight
+    status: draft
+    version: 1
+  - id: ob_08
+    text: Since the back pain started, have you had trouble controlling urine or stools, or numbness between your legs?
+    phase: safety
+    groups:
+    - back_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    red_flag_id: RF-CAUDA-01
+    label: Since the back pain started, trouble controlling urine or stools, or numbness between your legs
+    status: draft
+    version: 1
+  # ---- neck_pain ----
+  - id: on_01
+    text: How long have you had this neck pain?
+    phase: 1
+    groups:
+    - neck_pain
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    fact: duration
+    status: draft
+    version: 1
+  - id: on_02
+    text: Does the pain spread to your shoulder, arm or hand?
+    phase: 2
+    groups:
+    - neck_pain
+    options:
+    - 'No'
+    - To the shoulder
+    - Down the arm or into the hand
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    answered_by: (?:to|into|down) (?:my |the )?(?:shoulder|arm|hand)
+    status: draft
+    version: 1
+  - id: on_03
+    text: Is it worse after long hours at a desk, phone or computer?
+    phase: 2
+    groups:
+    - neck_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: desk|computer|phone|laptop|typing|screen
+    status: draft
+    version: 1
+  - id: on_04
+    text: Do you have numbness, tingling or weakness in your arm or hand?
+    phase: 3
+    groups:
+    - neck_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: numb\w*|tingl\w*|weak\w*
+    status: draft
+    version: 1
+  - id: on_05
+    text: Did the neck pain start after a fall or road accident?
+    phase: safety
+    groups:
+    - neck_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    - GM
+    red_flag_id: RF-NECKINJURY-01
+    label: Neck pain that started after a fall or road accident
+    status: draft
+    version: 1
+  # ---- joint_pain ----
+  - id: oj_01
+    text: Which joint hurts the most?
+    phase: 1
+    groups:
+    - joint_pain
+    options:
+    - Knee
+    - Hip
+    - Ankle or foot
+    - Shoulder
+    - Many joints
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    - swell
+    - swollen
+    fact: body part
+    status: draft
+    version: 1
+  - id: oj_02
+    text: How long have you had this joint pain?
+    phase: 1
+    groups:
+    - joint_pain
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    - swell
+    - swollen
+    fact: duration
+    status: draft
+    version: 1
+  - id: oj_03
+    text: Did it start after an injury, a twist or a fall?
+    phase: 2
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    answered_by: injur\w*|twist\w*|\bfell\b|\bfall\w*|sprain\w*|accident|playing
+    status: draft
+    version: 1
+  - id: oj_04
+    text: Is the joint swollen?
+    phase: 2
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    - swell
+    - swollen
+    answered_by: swollen|swelling|puffy
+    status: draft
+    version: 1
+  - id: oj_05
+    text: Is it worse after walking or climbing stairs, and better with rest?
+    phase: 2
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    - swell
+    - swollen
+    answered_by: stairs|climb\w*
+    status: draft
+    version: 1
+  - id: oj_06
+    text: In the morning, are your joints stiff for more than half an hour?
+    phase: 3
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    - swell
+    - swollen
+    answered_by: stiff\w*[^.]{0,20}morning|morning stiffness
+    status: draft
+    version: 1
+  - id: oj_07
+    text: Does the knee lock, give way or click?
+    phase: 3
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    needs:
+    - knee
+    answered_by: lock\w*|gives? way|giving way|click\w*
+    status: draft
+    version: 1
+  - id: oj_08
+    text: Is the joint hot, red and very painful, with a fever?
+    phase: safety
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    red_flag_id: RF-HOTJOINT-01
+    label: A hot, red, very painful joint, with a fever
+    urgent: true
+    status: draft
+    version: 1
+  - id: oj_09
+    text: Is one calf swollen, warm and painful?
+    phase: safety
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    red_flag_id: RF-CALFCLOT-01
+    label: One calf swollen, warm and painful
+    urgent: true
+    needs:
+    - leg
+    - calf
+    - knee
+    - ankle
+    status: draft
+    version: 1
+  - id: or_09
+    text: Have you had surgery on a bone or joint before?
+    phase: 3
+    groups:
+    - joint_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    answered_by: surgery|operation|operated
+    status: draft
+    version: 1  # kept from v3
+  # ---- shoulder_pain ----
+  - id: os_01
+    text: How long have you had this shoulder pain?
+    phase: 1
+    groups:
+    - shoulder_pain
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    needs:
+    - pain
+    - hurt
+    - ache
+    - aching
+    - sore
+    - stiff
+    - sciatica
+    fact: duration
+    status: draft
+    version: 1
+  - id: os_02
+    text: Can you lift your arm above your head?
+    phase: 2
+    groups:
+    - shoulder_pain
+    options:
+    - Yes, easily
+    - Yes, but it hurts
+    - 'No'
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: can(?:no|')?t (?:lift|raise)|cannot (?:lift|raise)|(?:lift|raise) my arm
+    status: draft
+    version: 1
+  - id: os_03
+    text: Is it worse at night or when you lie on that shoulder?
+    phase: 2
+    groups:
+    - shoulder_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: at night|lie on|lying on
+    status: draft
+    version: 1
+  - id: os_04
+    text: Did it start after an injury or a fall?
+    phase: 2
+    groups:
+    - shoulder_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: injur\w*|\bfell\b|\bfall\w*|accident
+    status: draft
+    version: 1
+  - id: os_05
+    text: Does the pain start in your neck and travel down to the shoulder?
+    phase: 3
+    groups:
+    - shoulder_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: \bneck\b
+    status: draft
+    version: 1
+  # ---- hand_wrist_pain ----
+  - id: ow_01
+    text: How long have you had this hand or wrist problem?
+    phase: 1
+    groups:
+    - hand_wrist_pain
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    fact: duration
+    status: draft
+    version: 1
+  - id: ow_02
+    text: Did it start after a fall onto your hand?
+    phase: 2
+    groups:
+    - hand_wrist_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: \bfell\b|\bfall\w*
+    status: draft
+    version: 1
+  - id: ow_03
+    text: Is there swelling or a lump near the wrist or fingers?
+    phase: 2
+    groups:
+    - hand_wrist_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: swollen|swelling|lump
+    status: draft
+    version: 1
+  - id: ow_04
+    text: Do your thumb and first two fingers feel numb or tingly, especially at night?
+    phase: 3
+    groups:
+    - hand_wrist_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: numb\w*|tingl\w*
+    status: draft
+    version: 1
+  - id: ow_05
+    text: Is your grip weaker, or do you drop things?
+    phase: 3
+    groups:
+    - hand_wrist_pain
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - NEURO_NEUROMUSCULAR
+    answered_by: \bgrip\b|drop\w* things
+    status: draft
+    version: 1
+  # ---- injury ----
+  - id: oi_01
+    text: How did you get hurt?
+    phase: 1
+    groups:
+    - injury
+    options:
+    - Fall
+    - Road accident
+    - Sports
+    - Lifting something heavy
+    - Other
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - GM
+    answered_by: \bfell\b|\bfall\w*|accident|sports?|playing|cricket|football|lift\w*|slipped
+    status: draft
+    version: 1
+  - id: oi_02
+    text: When did it happen?
+    phase: 1
+    groups:
+    - injury
+    options:
+    - Today
+    - Yesterday
+    - 2–7 days ago
+    - More than a week ago
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    fact: duration
+    status: draft
+    version: 1
+  - id: oi_03
+    text: Can you put weight on it or use it?
+    phase: 2
+    groups:
+    - injury
+    options:
+    - 'Yes'
+    - Yes, with pain
+    - Not at all
+    - Doesn't apply to me
+    separates:
+    - ORTHO
+    - GM
+    answered_by: can(?:no|')?t (?:walk|stand|use|put weight)|cannot (?:walk|stand|use|put weight)|limp\w*
+    status: draft
+    version: 1
+  - id: oi_04
+    text: Is there swelling or bruising?
+    phase: 2
+    groups:
+    - injury
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    answered_by: swollen|swelling|bruis\w*
+    status: draft
+    version: 1
+  - id: oi_05
+    text: Is the injured part bent out of shape, or is bone showing through the skin?
+    phase: safety
+    groups:
+    - injury
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - ORTHO
+    - GM
+    red_flag_id: RF-FRACTURE-01
+    label: An injured part bent out of shape, or bone showing through the skin
+    status: draft
+    version: 1
+  # ---- headache ----
+  - id: hd_01
+    text: How long have you been getting these headaches?
+    phase: 1
+    groups:
+    - headache
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    fact: duration
+    status: draft
+    version: 1
+  - id: hd_02
+    text: Where is the headache?
+    phase: 1
+    groups:
+    - headache
+    options:
+    - One side of the head
+    - Both sides or the whole head
+    - Forehead or around the eyes
+    - Back of the head
+    - Doesn't apply to me
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: one side|left side|right side|both sides|whole head|forehead|around (?:my |the )?eyes|back of (?:my |the )?head
+    status: draft
+    version: 1
+  - id: hd_03
+    text: How often do you get a headache?
+    phase: 2
+    groups:
+    - headache
+    options:
+    - This is the first time
+    - A few times a month
+    - A few times a week
+    - Every day
+    - Doesn't apply to me
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: first time|every day|daily|(?:a few|several|many) times a (?:week|month)|(?:several|many|most|few) days a week|again and again
+    status: draft
+    version: 1
+  - id: hd_04
+    text: During the headache, do light or noise bother you?
+    phase: 2
+    groups:
+    - headache
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: \blight\b|noise|loud|bright
+    status: draft
+    version: 1
+  - id: hd_05
+    text: Do you feel sick or vomit with the headache?
+    phase: 2
+    groups:
+    - headache
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: vomit\w*|nause\w*|feel sick|throw\w* up
+    status: draft
+    version: 1
+  - id: hd_06
+    text: Before the headache starts, do you see zig-zag lines, flashing lights or spots?
+    phase: 3
+    groups:
+    - headache
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: zig.?zag|flash\w*|\bspots?\b|\blines\b|aura
+    status: draft
+    version: 1
+  - id: hd_07
+    text: Do you take painkillers for headache on most days?
+    phase: 3
+    groups:
+    - headache
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: pain ?killers?|tablets? (?:for|every)
+    status: draft
+    version: 1
+  - id: hd_08
+    text: Is this headache different from any headache you have had before?
+    phase: 3
+    groups:
+    - headache
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    - NEURO_STROKE
+    - GM
+    urgent: true
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: different|never had|new kind
+    status: draft
+    version: 1
+  - id: nh_03
+    text: Does the headache throb or pulse?
+    phase: 2
+    groups:
+    - headache
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_HEADACHE
+    needs:
+    - headache
+    - head ache
+    - migraine
+    - pain
+    - hurt
+    - ache
+    - throb
+    answered_by: throb\w*|puls\w*|pounding
+    status: draft
+    version: 1  # kept from v3
+  # ---- stroke_symptoms ----
+  - id: st_01
+    text: When did this problem start?
+    phase: 1
+    groups:
+    - stroke_symptoms
+    options:
+    - Less than 24 hours ago
+    - 1–7 days ago
+    - More than a week ago
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    - NEURO_NEUROMUSCULAR
+    - GM
+    fact: duration
+    status: draft
+    version: 1
+  - id: st_02
+    text: Did it come on suddenly, within minutes?
+    phase: 1
+    groups:
+    - stroke_symptoms
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    - NEURO_NEUROMUSCULAR
+    - GM
+    fact: onset
+    status: draft
+    version: 1
+  - id: st_03
+    text: Has it fully gone away now?
+    phase: 2
+    groups:
+    - stroke_symptoms
+    options:
+    - Yes, fully gone
+    - Partly better
+    - No, it is still there
+    - Doesn't apply to me
+    separates:
+    - NEURO_STROKE
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: went away|gone now|better now|lasted|still there
+    status: draft
+    version: 1
+  - id: st_04
+    text: In the past, have you had a short spell of weakness, numbness or loss of sight in one eye that went away by itself?
+    phase: 3
+    groups:
+    - stroke_symptoms
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    - NEURO_NEUROMUSCULAR
+    - GM
+    status: draft
+    version: 1
+  - id: st_05
+    text: Do you have high BP, sugar, high cholesterol, or an irregular heartbeat?
+    phase: 3
+    groups:
+    - stroke_symptoms
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: diabetes|sugar|blood pressure|\bbp\b|cholesterol|irregular
+    status: draft
+    version: 1
+  - id: st_08
+    text: Right now, have you suddenly lost sight in one eye, or are you seeing double?
+    phase: safety
+    groups:
+    - stroke_symptoms
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    - NEURO_NEUROMUSCULAR
+    - GM
+    red_flag_id: RF-VISION-01
+    label: Sudden loss of sight in one eye, or new double vision, right now
+    status: draft
+    version: 1
+  - id: ns_10
+    text: Which side of the body is affected?
+    phase: 2
+    groups:
+    - stroke_symptoms
+    options:
+    - Left
+    - Right
+    - Both
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    - NEURO_NEUROMUSCULAR
+    needs:
+    - side
+    - left
+    - right
+    - one arm
+    - one leg
+    - face
+    - droop
+    - weak
+    - numb
+    fact: side
+    status: draft
+    version: 1  # kept from v3
+  - id: ns_09
+    text: Do you have trouble finding words or understanding what people say?
+    phase: 2
+    groups:
+    - stroke_symptoms
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    answered_by: words|understand\w*|speech|speak\w*|talk\w*
+    status: draft
+    version: 1  # kept from v3
+  - id: ns_05
+    text: Do you have trouble seeing out of one or both eyes?
+    phase: 3
+    groups:
+    - stroke_symptoms
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_STROKE
+    answered_by: vision|\beyes?\b|blurr\w*|\bsee\b|seeing|blind
+    status: draft
+    version: 1  # kept from v3
+  # ---- fits_blackouts ----
+  - id: sz_01
+    text: Is this the first attack, or have you had them before?
+    phase: 1
+    groups:
+    - fits_blackouts
+    options:
+    - First time
+    - A few times before
+    - Often
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: first (?:time|attack|fit)|(?:many|several|few) (?:times|attacks|fits)|\bagain\b|\boften\b
+    status: draft
+    version: 1
+  - id: sz_02
+    text: Did you lose awareness or consciousness during the attack?
+    phase: 2
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: blackout|blacked out|lost consciousness|unconscious|passed out|lost awareness
+    status: draft
+    version: 1
+  - id: sz_03
+    text: During the attack, did your body shake or jerk?
+    phase: 2
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: shak\w*|jerk\w*|convuls\w*|twitch\w*
+    status: draft
+    version: 1
+  - id: sz_04
+    text: Did you bite your tongue or wet yourself during the attack?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: tongue|wet (?:my)?self|wet the bed
+    status: draft
+    version: 1
+  - id: sz_05
+    text: Just before it, did you feel dizzy, hot and sweaty, or did things go dark?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: dizz\w*|sweat\w*|went dark|went black
+    status: draft
+    version: 1
+  - id: sz_06
+    text: Did it happen during exercise, or with chest pain or a racing heart?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: exercis\w*|running|chest pain|racing|palpitation\w*
+    status: draft
+    version: 1
+  - id: sz_07
+    text: Do you have short spells of staring blankly or not responding for a few seconds?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    answered_by: star(?:e|es|ed|ing)\b|blank\w*|not responding|zon(?:e|es|ing) out
+    status: draft
+    version: 1
+  - id: sz_08
+    text: Do you take medicine for fits now?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - CARDIO
+    - GM
+    answered_by: medicine for (?:fits|seizures)|(?:fit|seizure|epilepsy) (?:medicine|tablets?)
+    status: draft
+    version: 1
+  - id: ca_08
+    text: Do you feel dizzy when you stand up?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    - GM
+    answered_by: dizz\w* (?:when|on|after) (?:i )?(?:stand|get up)\w*|light.?headed (?:when|on) (?:i )?stand\w*
+    status: draft
+    version: 1  # kept from v3
+  - id: ne_07
+    text: Has someone seen you have an attack and told you about it?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: (?:wife|husband|partner|mother|father|son|daughter|family|someone|people|friends?|they) (?:saw|seen|noticed|told|says|said)
+    status: draft
+    version: 1  # kept from v3
+  - id: ne_08
+    text: Do you notice a strange smell or feeling before an attack?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    - NEURO_HEADACHE
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: smell|strange feeling|aura|warning
+    status: draft
+    version: 1  # kept from v3
+  - id: ne_09
+    text: Do your attacks happen while you are asleep?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    needs:
+    - fit
+    - seizure
+    - convuls
+    - blackout
+    - blacked
+    - faint
+    - passed out
+    - attack
+    - spell
+    - episode
+    - jerk
+    - unconscious
+    - stare
+    - staring
+    - tongue
+    answered_by: asleep|sleep\w*|at night|in bed
+    status: draft
+    version: 1  # kept from v3
+  - id: ne_10
+    text: Have you missed doses of your fit medicine?
+    phase: 3
+    groups:
+    - fits_blackouts
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_EPILEPSY
+    needs:
+    - medicine
+    - tablets
+    answered_by: missed (?:my )?(?:doses?|medicine|tablets?)|forg[eo]t (?:my |to take )?(?:medicine|tablets?)
+    status: draft
+    version: 1  # kept from v3
+  # ---- tremor_slowness ----
+  - id: mv_01
+    text: How long have you noticed this?
+    phase: 1
+    groups:
+    - tremor_slowness
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    fact: duration
+    status: draft
+    version: 1
+  - id: mv_02
+    text: When does the shaking happen?
+    phase: 2
+    groups:
+    - tremor_slowness
+    options:
+    - When my hand is resting
+    - When I use my hand (writing, holding a cup)
+    - Both
+    - I have no shaking
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - shak
+    - tremor
+    - trembl
+    answered_by: (?:at|when|while) rest\w*|resting|(?:when|while) (?:i )?(?:writ|eat|drink|hold|use)\w*
+    status: draft
+    version: 1
+  - id: mv_03
+    text: Have your movements become slower, or your steps smaller?
+    phase: 2
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: \bslow\w*|small steps|short steps|shuffl\w*
+    status: draft
+    version: 1
+  - id: mv_04
+    text: Have others noticed your face shows less expression, or your voice has become softer?
+    phase: 3
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: \bvoice\b|expression
+    status: draft
+    version: 1
+  - id: mv_05
+    text: Have you lost your sense of smell, or had hard stools for a long time?
+    phase: 3
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: smell|constipat\w*|hard stools?|pass(?:ing)? stool
+    status: draft
+    version: 1
+  - id: mv_06
+    text: Does anyone in your family have similar shaking?
+    phase: 3
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    needs:
+    - shak
+    - tremor
+    - trembl
+    answered_by: family|father|mother|runs in
+    status: draft
+    version: 1
+  - id: mv_07
+    text: Did this start after a new medicine?
+    phase: 3
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: new (?:medicine|tablets?)|started (?:a |taking )?(?:new )?(?:medicine|tablets?)
+    status: draft
+    version: 1
+  - id: mv_08
+    text: Do you fall or lose your balance?
+    phase: 3
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: \bfall\w*|\bfell\b|balance|unsteady
+    status: draft
+    version: 1
+  - id: nm_04
+    text: Are your arms or legs stiff?
+    phase: 3
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    answered_by: (?:arms?|legs?|body|muscles?) (?:are |is |feel |feels )?stiff|stiff (?:arms?|legs?|body|muscles?)|stiffness in (?:my )?(?:arms?|legs?|body|muscles?)
+    status: draft
+    version: 1  # kept from v3
+  - id: nm_06
+    text: Do you act out your dreams or shout in your sleep?
+    phase: 3
+    groups:
+    - tremor_slowness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_MOVEMENT
+    answered_by: dream\w*|(?:shout|talk|scream)\w* in (?:my )?sleep
+    status: draft
+    version: 1  # kept from v3
+  # ---- numbness_weakness ----
+  - id: nv_01
+    text: Where do you feel numbness, tingling or burning?
+    phase: 1
+    groups:
+    - numbness_weakness
+    options:
+    - Both feet or legs
+    - Hands
+    - One arm or one leg
+    - Around the body
+    - I have none
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    needs:
+    - numb
+    - tingl
+    - burn
+    - pins and needles
+    answered_by: (?:numb\w*|tingl\w*|burning)\b[^.]{0,30}\b(?:feet|foot|legs?|hands?|fingers?|arms?)|(?:feet|foot|legs?|hands?|fingers?|arms?)\b[^.]{0,20}\b(?:numb\w*|tingl\w*|burn\w*)
+    status: draft
+    version: 1
+  - id: nv_02
+    text: How long have you had this?
+    phase: 1
+    groups:
+    - numbness_weakness
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    fact: duration
+    status: draft
+    version: 1
+  - id: nv_03
+    text: Is the weakness slowly getting worse over weeks or months?
+    phase: 2
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - I have no weakness
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    needs:
+    - weak
+    - weakness
+    answered_by: (?:getting|got|becoming) (?:worse|weaker)|weaker (?:each|every)|over (?:weeks|months)
+    status: draft
+    version: 1
+  - id: nv_04
+    text: Is it harder to climb stairs, get up from a chair, or lift your arms?
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    needs:
+    - weak
+    - weakness
+    - wasting
+    - stairs
+    answered_by: stairs|get up from|lift (?:my )?arms?|raise (?:my )?arms?|chair
+    status: draft
+    version: 1
+  - id: nv_05
+    text: Do your eyelids droop, or do you see double, especially in the evening?
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    needs:
+    - weak
+    - weakness
+    - tired
+    - eyelid
+    - double
+    answered_by: eyelids?|double vision|see double|seeing double
+    status: draft
+    version: 1
+  - id: nv_06
+    text: Do you get muscle cramps or twitching, or have any muscles become thinner?
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    answered_by: cramps?|twitch\w*|thinner|wasting|smaller
+    status: draft
+    version: 1
+  - id: nv_07
+    text: Does back or neck pain travel into the arm or leg that feels numb?
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    needs:
+    - numb
+    - tingl
+    - burn
+    - pins and needles
+    answered_by: (?:back|neck)[^.]{0,30}(?:arm|leg)|going down my
+    status: draft
+    version: 1
+  - id: nv_08
+    text: Do you have diabetes?
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    needs:
+    - feet
+    - legs
+    - burning
+    - tingling
+    answered_by: diabetes|sugar
+    status: draft
+    version: 1
+  - id: nv_09
+    text: In the last few days, has weakness spread quickly, or have both legs suddenly become weak?
+    phase: safety
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - NEURO_STROKE
+    - ORTHO
+    red_flag_id: RF-WEAKNESS-01
+    label: Weakness spreading quickly over days, or both legs suddenly weak
+    status: draft
+    version: 1
   - id: nn_08
     text: Do you have trouble swallowing food or drinks?
-    separates: [NEURO_NEUROMUSCULAR, GM]
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    - GM
+    answered_by: swallow\w*|chok\w*
+    status: draft
+    version: 1  # kept from v3
   - id: nn_09
     text: Does anyone in your family have a muscle disease?
-    separates: [NEURO_NEUROMUSCULAR]
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    answered_by: family|runs in
+    status: draft
+    version: 1  # kept from v3
   - id: nn_10
     text: Have you had a nerve test before?
-    separates: [NEURO_NEUROMUSCULAR]
+    phase: 3
+    groups:
+    - numbness_weakness
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - NEURO_NEUROMUSCULAR
+    answered_by: nerve test|\bemg\b|nerve conduction
+    status: draft
+    version: 1  # kept from v3
+  # ---- fever_cold_cough ----
+  - id: fc_01
+    text: How long have you been unwell?
+    phase: 1
+    groups:
+    - fever_cold_cough
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - GM
+    - CARDIO
+    fact: duration
+    status: draft
+    version: 1
+  - id: fc_02
+    text: Have you checked your temperature? How high was it?
+    phase: 1
+    groups:
+    - fever_cold_cough
+    options:
+    - No fever
+    - Below 100°F
+    - 100–102°F
+    - Above 102°F
+    - Did not check
+    separates:
+    - GM
+    - CARDIO
+    answered_by: fever\w*|temperature|degrees
+    status: draft
+    version: 1
+  - id: fc_03
+    text: Do you have a cough?
+    phase: 2
+    groups:
+    - fever_cold_cough
+    options:
+    - No cough
+    - Dry cough
+    - Cough with phlegm
+    - Doesn't apply to me
+    separates:
+    - GM
+    - CARDIO
+    answered_by: cough\w*
+    status: draft
+    version: 1
+  - id: fc_04
+    text: Do you have a sore throat, runny nose or body pain?
+    phase: 2
+    groups:
+    - fever_cold_cough
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    - CARDIO
+    answered_by: sore throat|runny nose|body (?:pain|ache)|\bcold\b
+    status: draft
+    version: 1
+  - id: gm_05
+    text: Have you felt very tired or weak for many days?
+    phase: 2
+    groups:
+    - fever_cold_cough
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    answered_by: tired\w*|fatigue\w*|exhausted|no energy
+    status: draft
+    version: 1  # kept from v3
+  # ---- stomach ----
+  - id: sm_01
+    text: What is the main stomach problem?
+    phase: 1
+    groups:
+    - stomach
+    options:
+    - Burning or acidity
+    - Cramping pain
+    - Loose motions
+    - Vomiting
+    - Hard stools
+    - Doesn't apply to me
+    separates:
+    - GM
+    answered_by: acid\w*|burn\w*|cramp\w*|loose motions?|diarrho?ea|vomit\w*|constipat\w*|hard stools?
+    status: draft
+    version: 1
+  - id: sm_02
+    text: How long have you had it?
+    phase: 1
+    groups:
+    - stomach
+    options:
+    - Today
+    - 2–7 days
+    - 1–4 weeks
+    - 1–6 months
+    - More than 6 months
+    - Not sure
+    separates:
+    - GM
+    fact: duration
+    status: draft
+    version: 1
+  - id: sm_03
+    text: Is it worse after eating, or when you are hungry?
+    phase: 2
+    groups:
+    - stomach
+    options:
+    - After eating
+    - When hungry
+    - No difference
+    - Doesn't apply to me
+    separates:
+    - GM
+    answered_by: after (?:eating|meals?|food|a big meal)|hungry|empty stomach
+    status: draft
+    version: 1
+  - id: sm_04
+    text: Have you lost weight without trying?
+    phase: 3
+    groups:
+    - stomach
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    urgent: true
+    answered_by: weight loss|losing weight|lost weight
+    status: draft
+    version: 1
+  # ---- urine ----
+  - id: ur_01
+    text: Do you have burning or pain when you pass urine?
+    phase: 1
+    groups:
+    - urine
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    answered_by: burn\w*|pain when (?:i )?pass
+    status: draft
+    version: 1
+  - id: ur_02
+    text: Are you passing urine more often, or waking at night to pass urine?
+    phase: 2
+    groups:
+    - urine
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    answered_by: pass(?:ing)? urine (?:often|a lot)|(?:often|frequent\w*) urin\w*
+    status: draft
+    version: 1
+  - id: ur_03
+    text: Do you have fever, or pain in your lower back or side?
+    phase: 2
+    groups:
+    - urine
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    answered_by: fever\w*|back pain|\bside\b
+    status: draft
+    version: 1
+  - id: ur_04
+    text: Have you seen blood in your urine?
+    phase: 3
+    groups:
+    - urine
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - GM
+    urgent: true
+    answered_by: blood in (?:my )?urine
+    status: draft
+    version: 1
+  # ---- chest_discomfort ----
+  - id: cd_01
+    text: When do you feel the chest discomfort?
+    phase: 1
+    groups:
+    - chest_discomfort
+    options:
+    - When walking or climbing stairs
+    - When resting
+    - After meals or when lying down
+    - It comes and goes at any time
+    - Doesn't apply to me
+    separates:
+    - CARDIO
+    - GM
+    needs:
+    - chest
+    - pain
+    - tight
+    - discomfort
+    - burn
+    answered_by: walk\w*|stairs|climb\w*|\brest\w*|after (?:a big )?meals?|lying down|comes and goes
+    status: draft
+    version: 1
+  - id: cd_02
+    text: What does it feel like?
+    phase: 2
+    groups:
+    - chest_discomfort
+    options:
+    - Pressure or heaviness
+    - Burning
+    - Sharp, worse when breathing in
+    - Not sure
+    separates:
+    - CARDIO
+    - GM
+    needs:
+    - chest
+    - pain
+    - tight
+    - discomfort
+    - burn
+    answered_by: pressure|heav\w*|burn\w*|sharp|tight\w*
+    status: draft
+    version: 1
+  - id: cd_03
+    text: Do you get breathless more easily than before?
+    phase: 2
+    groups:
+    - chest_discomfort
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    - GM
+    answered_by: breathless\w*|short of breath
+    status: draft
+    version: 1
+  - id: cd_04
+    text: Do you have high BP, sugar, smoke, or a family history of heart problems?
+    phase: 3
+    groups:
+    - chest_discomfort
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    - GM
+    answered_by: blood pressure|\bbp\b|sugar|diabetes|smok\w*|family
+    status: draft
+    version: 1
+  - id: ca_05
+    text: Do you feel your heart racing or pounding?
+    phase: 2
+    groups:
+    - chest_discomfort
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    answered_by: racing|pounding|palpitations?|heart (?:beats? )?(?:fast|quickly)|flutter\w*
+    status: draft
+    version: 1  # kept from v3
+  - id: ca_03
+    text: Do you get breathless when you lie flat or wake up at night?
+    phase: 3
+    groups:
+    - chest_discomfort
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    - GM
+    answered_by: lie flat|lying flat|lie down|lying down|breathless at night|wake up at night
+    status: draft
+    version: 1  # kept from v3
+  - id: ca_04
+    text: Are your legs or ankles swollen?
+    phase: 3
+    groups:
+    - chest_discomfort
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    answered_by: (?:legs?|ankles?|feet|foot) (?:are |is )?swollen|swollen (?:legs?|ankles?|feet|foot)|swelling (?:in|of) (?:my )?(?:legs?|ankles?|feet)
+    status: draft
+    version: 1  # kept from v3
+  - id: ca_07
+    text: Have you had a heart problem, heart attack or heart operation before?
+    phase: 3
+    groups:
+    - chest_discomfort
+    options:
+    - 'Yes'
+    - 'No'
+    - Not sure
+    separates:
+    - CARDIO
+    answered_by: heart (?:attack|problem|operation|surgery|disease)|bypass|stent
+    status: draft
+    version: 1  # kept from v3

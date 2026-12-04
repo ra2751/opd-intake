@@ -1,0 +1,79 @@
+name: evals
+
+# Paid run (about Rs 15-20, capped at Rs 40). Runs only when the agent, its prompts, the eval
+# suite or the data it depends on change on main, or by hand (Actions > evals > Run workflow).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - services/api/app/agent/**
+      - services/api/app/prompts/**
+      - services/api/app/evals/**
+      - services/api/app/llm/**
+      - services/api/app/safety/**
+      - data/golden_set/**
+      - data/question_bank/**
+      - evals/thresholds.yaml
+      - .github/workflows/evals.yml
+  workflow_dispatch:
+
+jobs:
+  evals:
+    name: Evals (real providers, gates)
+    # A failing gate, a missing provider secret or the cost cap fails this job; the deploy
+    # workflow (T13) must require it, so a failing eval blocks deploy.
+    runs-on: ubuntu-latest
+    concurrency:
+      group: evals-main
+      cancel-in-progress: true
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: opd_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d opd_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      TEST_DATABASE_URL: postgresql://test:test@localhost:5432/opd_test
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      USD_INR_RATE: ${{ secrets.USD_INR_RATE }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: provider secrets are set (deploy stays blocked without them)
+        run: |
+          missing=""
+          for name in ANTHROPIC_API_KEY OPENAI_API_KEY USD_INR_RATE; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then echo "missing secrets:$missing"; exit 1; fi
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/api/uv.lock
+      - run: uv sync --locked
+      - run: uv run alembic upgrade head
+      - name: runtime login role (writes RUNTIME_DATABASE_URL to the runner's .env)
+        run: uv run python -m app.db.runtime_role
+      - name: eval suite (fails if any gate fails)
+        run: uv run python -m app.evals.run --real --confirm-real-calls --max-cost-inr 40
+      - name: keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: evals/reports/

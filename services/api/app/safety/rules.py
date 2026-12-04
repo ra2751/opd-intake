@@ -6,6 +6,9 @@ a typo budget: 1 edit for words of 4-7 letters, 2 edits for 8+. An adjacent swap
 'chset' for 'chest') counts as one edit. Words under 4 letters match exactly. Words in the
 red_flags.yaml common_words list are never corrected.
 A rule fires when every group has at least one phrase that appears as consecutive words.
+
+Level: "emergency" (default) stops the kiosk and alerts staff. "urgent" (rules version 4: hot
+joint, calf clot) gives staff a priority tag only; the patient carries on and is booked.
 """
 
 from __future__ import annotations
@@ -19,6 +22,10 @@ from typing import Any, Final
 import yaml
 
 RULES_PATH: Final[Path] = Path(__file__).with_name("red_flags.yaml")
+LEVELS: Final[frozenset[str]] = frozenset({"emergency", "urgent"})
+# Not a text rule: the patient was not sure about a danger sign (checklist or a danger-sign
+# question). Urgent: a staff priority tag, never treated as "No", no emergency screen.
+UNSURE_SIGN_ID: Final[str] = "UNSURE-DANGER-SIGN"
 _APOSTROPHES = re.compile(r"['’`]")
 _NON_LETTERS = re.compile(r"[^a-z]+")
 
@@ -62,6 +69,7 @@ class Rule:
     family: str
     description: str
     groups: tuple[tuple[tuple[str, ...], ...], ...]  # group -> phrase -> words
+    level: str = "emergency"
 
 
 @dataclass(frozen=True)
@@ -101,7 +109,18 @@ class RedFlagRules:
             groups.append(tuple(tuple(_words(p)) for p in group))
         if not groups:
             raise ValueError(f"{raw['id']}: no groups")
-        return Rule(raw["id"], raw["family"], raw["description"], tuple(groups))
+        level = str(raw.get("level", "emergency"))
+        if level not in LEVELS:
+            raise ValueError(f"{raw['id']}: unknown level {level}")
+        return Rule(raw["id"], raw["family"], raw["description"], tuple(groups), level)
+
+    def level(self, rule_id: str) -> str:
+        if rule_id == UNSURE_SIGN_ID:
+            return "urgent"
+        return next(r.level for r in self.rules if r.id == rule_id)
+
+    def is_urgent(self, rule_id: str) -> bool:
+        return self.level(rule_id) == "urgent"
 
     def _accepted_rule_words(self, word: str) -> frozenset[str]:
         """Rule words that this text word may stand for."""

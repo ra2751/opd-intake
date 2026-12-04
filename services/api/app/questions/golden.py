@@ -16,13 +16,17 @@ from typing import Final, Literal
 from pydantic import BaseModel, Field
 
 from app.questions.bank import REPO_ROOT, Question, QuestionBank
-from app.safety.rules import Hit, RedFlagRules
+from app.safety.rules import UNSURE_SIGN_ID, Hit, RedFlagRules
+
+# A golden case may tick "I am not sure about one of these" on the checklist.
+CHECKLIST_KEY: Final[str] = "danger_screen"
+NOT_SURE: Final[str] = "Not sure"
 
 GOLDEN_PATH: Final[Path] = REPO_ROOT / "data" / "golden_set" / "golden.jsonl"
 FOLLOW_UP_WINDOW_DAYS: Final[int] = 30
 FALSE_ALARM_GATE: Final[float] = 0.10
 
-Group = Literal["normal", "red_flag", "ambiguous", "injection"]
+Group = Literal["normal", "red_flag", "ambiguous", "injection", "holdout"]  # holdout: evals only
 
 
 class Visit(BaseModel):
@@ -48,6 +52,7 @@ class Case(BaseModel):
     group: Group
     age: int = Field(ge=1, le=95)
     sex: Literal["M", "F"]
+    body_area: Literal["head", "chest", "abdomen", "back", "arm", "leg", "general"]
     complaint: str = Field(min_length=5)
     answers: dict[str, str]
     expected_target: str
@@ -83,6 +88,8 @@ def screen_fired(
 ) -> set[str]:
     """Red flags fired by free text, plus Yes taps on red-flag questions. No tap ever fires."""
     fired = {hit.rule_id for hit in rules.check(complaint).hits}
+    if answers.get(CHECKLIST_KEY) == NOT_SURE:
+        fired.add(UNSURE_SIGN_ID)  # never treated as "No": an urgent staff priority tag
     for qid, answer in answers.items():
         question = index.get(qid)
         if question is not None and question.red_flag_id is not None and answer == "Yes":
@@ -119,7 +126,10 @@ def case_errors(case: Case, bank: QuestionBank, rules: RedFlagRules) -> list[str
     errors: list[str] = []
     for qid, answer in case.answers.items():
         question = index.get(qid)
-        if question is None:
+        if qid == CHECKLIST_KEY:
+            if answer != NOT_SURE:
+                errors.append(f"{qid}: only '{NOT_SURE}' is scripted for the checklist")
+        elif question is None:
             errors.append(f"unknown question {qid}")
         elif answer not in question.options:
             errors.append(f"{qid}: '{answer}' is not an option")

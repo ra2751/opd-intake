@@ -1,0 +1,21 @@
+no,complaint,question,answer,judge_score,human_score
+1,Pain all over the body since the flu,Are you struggling so badly to breathe that you cannot speak in full sentences?,No,3,3
+2,My leg hurts and I cant rest,Is there swelling or redness around a joint?,No,4,4
+3,Back and neck hurt since I slept wrong,Is it hard to lift your arms above your head or to climb stairs?,No,3,3
+4,I feel tired and my heart feels odd,Are you struggling so badly to breathe that you cannot speak in full sentences?,No,3,4
+5,Trouble with my balance and memory,Did the problem come on suddenly?,No,5,5
+6,"My hand trembles sometimes, I feel slow","Is your walk stiff, or do you shuffle when you walk?",No,4,5
+7,I fall often and I am forgetful,"Have you had constipation (hard stools, or not passing stool for days) for a long time?",No,3,4
+8,Very tired and weak for a month,"Do you have numbness, tingling or burning in your hands or feet?",No,3,3
+9,"Pain in hand and fingers, grip weak",Is the weakness the same on both sides of your body?,No,2,3
+10,Heart racing and pounding at night,Do you feel your heart racing or pounding?,Yes,1,1
+11,"Left eye went blurry, lasted ten minutes",Do you have trouble seeing out of one or both eyes?,Yes,1,1
+12,"Left leg heavy, I drag it, since this morning",Has one side of your face drooped?,No,5,5
+13,"Left leg heavy, I drag it, since this morning",Do you have trouble with balance or walking steadily?,No,4,4
+14,"Slow in everything, steps are short","Have you had constipation (hard stools, or not passing stool for days) for a long time?",No,3,4
+15,Tremor worse when I write or eat,How long have you had this problem?,Less than 2 days,5,5
+16,"Headaches a few times a week, light worse","Do you feel sick to your stomach, or do you vomit with the headache?",No,4,4
+17,Zig zag lights before the headache,Do you get headaches again and again?,Yes,5,4
+18,"Unwell since morning, sweating a lot",Did you faint or pass out?,No,3,4
+19,Unsteady and I fell,"Do you have numbness, tingling or burning in your hands or feet?",No,3,4
+20,"Unwell since morning, bad cough",How long have you had this problem?,Less than 2 days,4,4

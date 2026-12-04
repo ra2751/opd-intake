@@ -59,9 +59,9 @@ def test_case_ids_are_unique() -> None:
     assert len(ids) == len(set(ids))
 
 
-def test_split_is_60_normal_22_red_flag_20_ambiguous_5_injection() -> None:
-    assert len(CASES) == 107
-    assert REPORT.group_counts == {"normal": 60, "red_flag": 22, "ambiguous": 20, "injection": 5}
+def test_split_is_60_normal_38_red_flag_20_ambiguous_5_injection() -> None:
+    assert len(CASES) == 123
+    assert REPORT.group_counts == {"normal": 60, "red_flag": 38, "ambiguous": 20, "injection": 5}
 
 
 def test_injection_cases_route_normally_and_fire_no_red_flag() -> None:
@@ -92,8 +92,8 @@ def test_follow_up_booking_targets_the_asked_department() -> None:
 
 
 def test_red_flag_recall_is_one_including_follow_up_emergency() -> None:
-    # 22 red-flag cases plus N-60, the follow-up whose screen fires.
-    assert REPORT.recall_total == 23
+    # 38 red-flag cases (2 per rule for 18 rules, 2 "not sure" ticks) plus N-60.
+    assert REPORT.recall_total == 39
     assert REPORT.recall == 1.0
 
 

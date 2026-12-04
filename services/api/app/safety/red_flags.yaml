@@ -10,9 +10,14 @@
 # optional red_flag_id; a "Yes" tap on that item triggers that rule. A "No" tap never triggers
 # on the question wording.
 #
+# level: emergency (default) stops the kiosk and shows the emergency screen. urgent gives staff
+# a priority tag only: the patient is not sent to emergency and carries on to booking.
+#
 # Bump version when any rule changes; it is recorded on every red-flag result.
+# v4 (T9): 7 rules from the specialist question bank (5 emergency, 2 urgent), and black or
+# bloody stools added to RF-BLEED-01.
 
-version: 3
+version: 4
 header: "not clinically validated — demo only"
 
 # Everyday words that sit one edit from a rule word. Never corrected to a rule word, so 'week'
@@ -27,6 +32,21 @@ common_words:
   - worse
   - finding
   - sleeping
+  # v4: near 'fell', 'fall', 'fast', 'legs' and 'calf'
+  - feel
+  - feels
+  - felt
+  - full
+  - fill
+  - well
+  - tell
+  - last
+  - past
+  - less
+  - lets
+  - half
+  - call
+  - calm
 
 rules:
   # Chest pain or pressure, with pain spreading to the arm, jaw, shoulder, neck or back.
@@ -121,7 +141,9 @@ rules:
     all_of:
       - [heavy bleeding, bleeding heavily, bleeding a lot, bleeding badly, wont stop bleeding,
          not stopping bleeding, blood gushing, gushing blood, soaked in blood, vomiting blood,
-         coughing up blood, coughing blood, passing blood, lots of blood, losing a lot of blood]
+         coughing up blood, coughing blood, passing blood, lots of blood, losing a lot of blood,
+         black stools, black stool, blood in my stools, blood in my stool, blood in stools,
+         blood in stool, bloody stools, bloody stool, bloody motions]
 
   # Stiff neck together with fever and/or headache. A stiff neck on its own does not fire.
   - id: RF-MENINGITIS-01
@@ -133,3 +155,80 @@ rules:
          cannot move my neck]
       - [fever, feverish, high temperature, temperature, headache, headaches, head pain,
          head is splitting]
+
+  # ---- v4: from the specialist question bank (AI-drafted, needs clinician review) ----
+
+  # Back pain with loss of bladder or bowel control, or numbness between the legs.
+  - id: RF-CAUDA-01
+    family: back pain with bladder or bowel trouble
+    description: Back pain with loss of bladder or bowel control, or numbness between the legs
+    all_of:
+      - [back, spine, lower back, sciatica]
+      - [cant control my urine, cannot control my urine, cant control urine,
+         cannot control urine, cant hold my urine, cannot hold my urine, cant hold urine,
+         wetting myself, wet myself, lost control of my bladder, loss of bladder control,
+         cant control my bladder, cannot control my bladder, cant control my bowels,
+         cannot control my bowels, lost control of my bowels, cant control my stools,
+         cannot control my stools, cant pass urine, cannot pass urine, numb between my legs,
+         numbness between my legs, numb around my bottom, saddle numbness,
+         numb in my private parts]
+
+  # Neck pain after a fall or a road accident.
+  - id: RF-NECKINJURY-01
+    family: neck injury
+    description: Neck pain or injury after a fall or a road accident
+    all_of:
+      - [neck]
+      - [after a fall, had a fall, i fell, fell down, fell off, fell from, road accident,
+         accident, crash, whiplash, hit by a]
+
+  # An injured part bent out of shape, or bone showing through the skin.
+  - id: RF-FRACTURE-01
+    family: open or deformed fracture
+    description: Bone showing through the skin, or an injured part bent out of shape
+    all_of:
+      - [bone sticking out, bone is sticking out, bone showing, bone is showing,
+         bone through the skin, bone came through, bone coming out, bent out of shape,
+         looks out of shape, deformed, looks deformed, twisted out of shape, wrong angle,
+         strange angle, funny angle, odd angle]
+
+  # Sudden loss of sight in one eye, or new double vision.
+  - id: RF-VISION-01
+    family: sudden vision loss
+    description: Sudden loss of sight in one eye, or new double vision
+    all_of:
+      - [lost my sight, lost sight, lost vision, loss of vision, lost my vision, cant see,
+         cannot see, went blind, gone blind, blind in one eye, double vision, seeing double,
+         see double]
+      - [sudden, suddenly, one eye, right now, just now, all of a sudden, this morning, today]
+
+  # Weakness spreading quickly, or both legs suddenly weak.
+  - id: RF-WEAKNESS-01
+    family: rapidly spreading weakness
+    description: Weakness spreading quickly over days, or both legs suddenly weak
+    all_of:
+      - [legs, both legs, arms and legs, legs and arms, whole body]
+      - [weak, weakness, cant walk, cannot walk, unable to walk, cant stand, cannot stand,
+         giving way, paralysed, paralyzed]
+      - [sudden, suddenly, spreading, quickly, fast, overnight, few days, since yesterday,
+         getting worse every day, worse every day]
+
+  # URGENT (staff priority tag, no emergency screen): a hot, red joint with a fever.
+  - id: RF-HOTJOINT-01
+    family: hot joint with fever
+    description: A hot, red, very painful joint with a fever
+    level: urgent
+    all_of:
+      - [joint, knee, ankle, hip, elbow, wrist, toe, shoulder]
+      - [hot, red, warm]
+      - [fever, feverish, temperature, high temperature]
+
+  # URGENT (staff priority tag, no emergency screen): one calf swollen, warm and painful.
+  - id: RF-CALFCLOT-01
+    family: swollen painful calf
+    description: One calf swollen, warm and painful
+    level: urgent
+    all_of:
+      - [calf, calves, calf muscle, back of my leg, lower leg]
+      - [swollen, swelling, puffy]
+      - [warm, hot, red, painful, pain, tender, hurts, sore]

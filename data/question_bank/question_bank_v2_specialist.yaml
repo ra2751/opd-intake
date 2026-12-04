@@ -1,0 +1,211 @@
+# question_bank_v2_specialist.yaml
+# ---------------------------------------------------------------------------
+# AI-DRAFTED in the style of orthopaedic and neurology history-taking.
+# NOT CLINICALLY VALIDATED. Must be reviewed and signed off by an orthopaedic
+# surgeon and a neurologist (and a physician for the general groups) before
+# any real patient sees these questions. Demo use only.
+#
+# How to read this file
+#   group:    complaint group (how a nurse thinks), not clinic
+#   targets:  routing targets this question helps choose between
+#   phase:    1 = easy opening (onset, where, how long)
+#             2 = describe the problem (character, triggers, spread)
+#             3 = deciding question (separates clinics)
+#             safety = danger sign, ALWAYS asked for this group by the
+#                      code checklist, never filtered out
+#   red_flag: links a "Yes" (or the listed option) to an emergency rule.
+#             Values in CAPS are existing rules. Values starting with
+#             "PROPOSED_" are NEW rules that need approval (see bottom).
+#   urgent:   true = not an emergency screen, but staff see a priority tag
+#   needs:    only offer if the complaint/answers mention one of these
+#
+# Plain-English rule: a school student should understand every question.
+# ---------------------------------------------------------------------------
+
+options:
+  yes_no: &yn ["Yes", "No", "Not sure"]
+  duration: &dur ["Today", "2–7 days", "1–4 weeks", "1–6 months", "More than 6 months"]
+
+groups:
+
+  # =========================== ORTHOPAEDICS ===============================
+
+  back_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR, GM]
+    questions:
+      - {id: ob_01, phase: 1, text: "How long have you had this back pain?", options: *dur}
+      - {id: ob_02, phase: 1, text: "How did the pain start?", options: ["Slowly, no clear reason", "After lifting, bending or a fall", "Suddenly, without a reason"]}
+      - {id: ob_03, phase: 2, text: "Does the pain go down into one or both legs?", options: ["No", "Down one leg", "Down both legs"]}
+      - {id: ob_04, phase: 2, text: "Is it worse when you sit or bend, and better when you walk or lie down?", options: *yn}
+      - {id: ob_05, phase: 3, text: "Do you feel numbness, tingling or weakness in your leg or foot?", options: *yn}
+      - {id: ob_06, phase: 3, text: "Is the pain worse at night or when you are resting?", options: *yn, urgent: true}
+      - {id: ob_07, phase: 3, text: "Do you have fever or weight loss without trying, along with the back pain?", options: *yn, urgent: true}
+      - {id: ob_08, phase: safety, text: "Since the back pain started, have you had trouble controlling urine or stools, or numbness between your legs?", options: *yn, red_flag: PROPOSED_CAUDA_EQUINA}
+
+  neck_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR, GM]
+    questions:
+      - {id: on_01, phase: 1, text: "How long have you had this neck pain?", options: *dur}
+      - {id: on_02, phase: 2, text: "Does the pain spread to your shoulder, arm or hand?", options: ["No", "To the shoulder", "Down the arm or into the hand"]}
+      - {id: on_03, phase: 2, text: "Is it worse after long hours at a desk, phone or computer?", options: *yn}
+      - {id: on_04, phase: 3, text: "Do you have numbness, tingling or weakness in your arm or hand?", options: *yn}
+      - {id: on_05, phase: safety, text: "Did the neck pain start after a fall or road accident?", options: *yn, red_flag: PROPOSED_NECK_INJURY}
+      - {id: on_06, phase: safety, text: "Is your neck stiff, along with a fever or a headache?", options: *yn, red_flag: RF-MENINGITIS-01, note: "same as existing nh_08; reuse that id"}
+
+  joint_pain:   # knee, hip, ankle, many joints
+    targets: [ORTHO, GM]
+    questions:
+      - {id: oj_01, phase: 1, text: "Which joint hurts the most?", options: ["Knee", "Hip", "Ankle or foot", "Shoulder", "Many joints"]}
+      - {id: oj_02, phase: 1, text: "How long have you had this joint pain?", options: *dur}
+      - {id: oj_03, phase: 2, text: "Did it start after an injury, a twist or a fall?", options: *yn}
+      - {id: oj_04, phase: 2, text: "Is the joint swollen?", options: *yn}
+      - {id: oj_05, phase: 2, text: "Is it worse after walking or climbing stairs, and better with rest?", options: *yn}
+      - {id: oj_06, phase: 3, text: "In the morning, are your joints stiff for more than half an hour?", options: *yn}
+      - {id: oj_07, phase: 3, text: "Does the knee lock, give way or click?", options: *yn, needs: [knee]}
+      - {id: oj_08, phase: safety, text: "Is the joint hot, red and very painful, with a fever?", options: *yn, red_flag: PROPOSED_HOT_JOINT, urgent: true}
+      - {id: oj_09, phase: safety, text: "Is one calf swollen, warm and painful?", options: *yn, red_flag: PROPOSED_CALF_CLOT, urgent: true, needs: [leg, calf, knee, ankle]}
+
+  shoulder_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR]
+    questions:
+      - {id: os_01, phase: 1, text: "How long have you had this shoulder pain?", options: *dur}
+      - {id: os_02, phase: 2, text: "Can you lift your arm above your head?", options: ["Yes, easily", "Yes, but it hurts", "No"]}
+      - {id: os_03, phase: 2, text: "Is it worse at night or when you lie on that shoulder?", options: *yn}
+      - {id: os_04, phase: 2, text: "Did it start after an injury or a fall?", options: *yn}
+      - {id: os_05, phase: 3, text: "Does the pain start in your neck and travel down to the shoulder?", options: *yn}
+
+  hand_wrist_pain:
+    targets: [ORTHO, NEURO_NEUROMUSCULAR]
+    questions:
+      - {id: ow_01, phase: 1, text: "How long have you had this hand or wrist problem?", options: *dur}
+      - {id: ow_02, phase: 2, text: "Did it start after a fall onto your hand?", options: *yn}
+      - {id: ow_03, phase: 2, text: "Is there swelling or a lump near the wrist or fingers?", options: *yn}
+      - {id: ow_04, phase: 3, text: "Do your thumb and first two fingers feel numb or tingly, especially at night?", options: *yn}
+      - {id: ow_05, phase: 3, text: "Is your grip weaker, or do you drop things?", options: *yn}
+
+  injury:
+    targets: [ORTHO, GM]
+    questions:
+      - {id: oi_01, phase: 1, text: "How did you get hurt?", options: ["Fall", "Road accident", "Sports", "Lifting something heavy", "Other"]}
+      - {id: oi_02, phase: 1, text: "When did it happen?", options: ["Today", "Yesterday", "2–7 days ago", "More than a week ago"]}
+      - {id: oi_03, phase: 2, text: "Can you put weight on it or use it?", options: ["Yes", "Yes, with pain", "Not at all"]}
+      - {id: oi_04, phase: 2, text: "Is there swelling or bruising?", options: *yn}
+      - {id: oi_05, phase: safety, text: "Is the injured part bent out of shape, or is bone showing through the skin?", options: *yn, red_flag: PROPOSED_OPEN_OR_DEFORMED_FRACTURE}
+      - {id: oi_06, phase: safety, text: "Did you hit your head and lose consciousness, even for a moment?", options: *yn, red_flag: RF-CONSCIOUS-01}
+
+  # ============================ NEUROLOGY ================================
+
+  headache:
+    targets: [NEURO_HEADACHE, NEURO_STROKE, GM]
+    questions:
+      - {id: hd_01, phase: 1, text: "How long have you been getting these headaches?", options: *dur}
+      - {id: hd_02, phase: 1, text: "Where is the headache?", options: ["One side of the head", "Both sides or the whole head", "Forehead or around the eyes", "Back of the head"]}
+      - {id: hd_03, phase: 2, text: "How often do you get a headache?", options: ["This is the first time", "A few times a month", "A few times a week", "Every day"]}
+      - {id: hd_04, phase: 2, text: "During the headache, do light or noise bother you?", options: *yn}
+      - {id: hd_05, phase: 2, text: "Do you feel sick or vomit with the headache?", options: *yn}
+      - {id: hd_06, phase: 3, text: "Before the headache starts, do you see zig-zag lines, flashing lights or spots?", options: *yn}
+      - {id: hd_07, phase: 3, text: "Do you take painkillers for headache on most days?", options: *yn}
+      - {id: hd_08, phase: 3, text: "Is this headache different from any headache you have had before?", options: *yn, urgent: true}
+      - {id: hd_09, phase: safety, text: "Did this headache start suddenly and become the worst headache of your life within a minute?", options: *yn, red_flag: RF-HEADACHE-01}
+      - {id: hd_10, phase: safety, text: "Is your neck stiff, along with a fever?", options: *yn, red_flag: RF-MENINGITIS-01, note: "reuse existing nh_08 id"}
+
+  stroke_symptoms:   # weakness, face droop, speech, vision on one side
+    targets: [NEURO_STROKE, NEURO_NEUROMUSCULAR, GM]
+    questions:
+      - {id: st_01, phase: 1, text: "When did this problem start?", options: ["Less than 24 hours ago", "1–7 days ago", "More than a week ago"]}
+      - {id: st_02, phase: 1, text: "Did it come on suddenly, within minutes?", options: *yn}
+      - {id: st_03, phase: 2, text: "Has it fully gone away now?", options: ["Yes, fully gone", "Partly better", "No, it is still there"]}
+      - {id: st_04, phase: 3, text: "In the past, have you had a short spell of weakness, numbness or loss of sight in one eye that went away by itself?", options: *yn}
+      - {id: st_05, phase: 3, text: "Do you have high BP, sugar, high cholesterol, or an irregular heartbeat?", options: *yn}
+      - {id: st_06, phase: safety, text: "Right now, is one side of your face drooping, or is one arm or leg weak or numb?", options: *yn, red_flag: RF-STROKE-01}
+      - {id: st_07, phase: safety, text: "Right now, do you have trouble speaking or understanding words?", options: *yn, red_flag: RF-STROKE-01}
+      - {id: st_08, phase: safety, text: "Right now, have you suddenly lost sight in one eye, or are you seeing double?", options: *yn, red_flag: PROPOSED_SUDDEN_VISION_LOSS}
+
+  fits_blackouts:
+    targets: [NEURO_EPILEPSY, CARDIO, GM]
+    questions:
+      - {id: sz_01, phase: 1, text: "Is this the first attack, or have you had them before?", options: ["First time", "A few times before", "Often"]}
+      - {id: sz_02, phase: 2, text: "Did you lose awareness or consciousness during the attack?", options: *yn}
+      - {id: sz_03, phase: 2, text: "During the attack, did your body shake or jerk?", options: *yn}
+      - {id: sz_04, phase: 3, text: "Did you bite your tongue or wet yourself during the attack?", options: *yn}
+      - {id: sz_05, phase: 3, text: "Just before it, did you feel dizzy, hot and sweaty, or did things go dark?", options: *yn, note: "points to a faint (CARDIO/GM) rather than a fit"}
+      - {id: sz_06, phase: 3, text: "Did it happen during exercise, or with chest pain or a racing heart?", options: *yn, note: "cardiac cause; CARDIO"}
+      - {id: sz_07, phase: 3, text: "Do you have short spells of staring blankly or not responding for a few seconds?", options: *yn}
+      - {id: sz_08, phase: 3, text: "Do you take medicine for fits now?", options: *yn}
+      - {id: sz_09, phase: safety, text: "Is the attack still going on, or have there been several attacks today without waking up fully in between?", options: *yn, red_flag: RF-SEIZURE-01}
+
+  tremor_slowness:
+    targets: [NEURO_MOVEMENT, NEURO_NEUROMUSCULAR, GM]
+    questions:
+      - {id: mv_01, phase: 1, text: "How long have you noticed this?", options: *dur}
+      - {id: mv_02, phase: 2, text: "When does the shaking happen?", options: ["When my hand is resting", "When I use my hand (writing, holding a cup)", "Both", "I have no shaking"]}
+      - {id: mv_03, phase: 2, text: "Have your movements become slower, or your steps smaller?", options: *yn}
+      - {id: mv_04, phase: 3, text: "Have others noticed your face shows less expression, or your voice has become softer?", options: *yn}
+      - {id: mv_05, phase: 3, text: "Have you lost your sense of smell, or had hard stools for a long time?", options: *yn, note: "early non-movement signs; judge should score as relevant"}
+      - {id: mv_06, phase: 3, text: "Does anyone in your family have similar shaking?", options: *yn}
+      - {id: mv_07, phase: 3, text: "Did this start after a new medicine?", options: *yn}
+      - {id: mv_08, phase: 3, text: "Do you fall or lose your balance?", options: *yn, note: "replaces nm_08 and ns_07 overlap"}
+
+  numbness_weakness:   # nerves, muscles, spine
+    targets: [NEURO_NEUROMUSCULAR, NEURO_STROKE, ORTHO]
+    questions:
+      - {id: nv_01, phase: 1, text: "Where do you feel numbness, tingling or burning?", options: ["Both feet or legs", "Hands", "One arm or one leg", "Around the body", "I have none"]}
+      - {id: nv_02, phase: 1, text: "How long have you had this?", options: *dur}
+      - {id: nv_03, phase: 2, text: "Is the weakness slowly getting worse over weeks or months?", options: ["Yes", "No", "I have no weakness"], needs: [weak, weakness]}
+      - {id: nv_04, phase: 3, text: "Is it harder to climb stairs, get up from a chair, or lift your arms?", options: *yn, needs: [weak, weakness, wasting, stairs]}
+      - {id: nv_05, phase: 3, text: "Do your eyelids droop, or do you see double, especially in the evening?", options: *yn, needs: [weak, weakness, tired, eyelid, double]}
+      - {id: nv_06, phase: 3, text: "Do you get muscle cramps or twitching, or have any muscles become thinner?", options: *yn}
+      - {id: nv_07, phase: 3, text: "Does back or neck pain travel into the arm or leg that feels numb?", options: *yn}
+      - {id: nv_08, phase: 3, text: "Do you have diabetes?", options: *yn, needs: [feet, legs, burning, tingling]}
+      - {id: nv_09, phase: safety, text: "In the last few days, has weakness spread quickly, or have both legs suddenly become weak?", options: *yn, red_flag: PROPOSED_RAPID_WEAKNESS}
+
+  # ====================== COMMON GENERAL PROBLEMS ========================
+
+  fever_cold_cough:
+    targets: [GM, CARDIO]
+    questions:
+      - {id: fc_01, phase: 1, text: "How long have you been unwell?", options: *dur}
+      - {id: fc_02, phase: 1, text: "Have you checked your temperature? How high was it?", options: ["No fever", "Below 100°F", "100–102°F", "Above 102°F", "Did not check"]}
+      - {id: fc_03, phase: 2, text: "Do you have a cough?", options: ["No cough", "Dry cough", "Cough with phlegm"]}
+      - {id: fc_04, phase: 2, text: "Do you have a sore throat, runny nose or body pain?", options: *yn}
+      - {id: fc_05, phase: safety, text: "Are you struggling to breathe, or coughing up blood?", options: *yn, red_flag: "EXISTING_BREATHING_OR_BLEED (map to current rule ids)"}
+
+  stomach:
+    targets: [GM]
+    questions:
+      - {id: sm_01, phase: 1, text: "What is the main stomach problem?", options: ["Burning or acidity", "Cramping pain", "Loose motions", "Vomiting", "Hard stools"]}
+      - {id: sm_02, phase: 1, text: "How long have you had it?", options: *dur}
+      - {id: sm_03, phase: 2, text: "Is it worse after eating, or when you are hungry?", options: ["After eating", "When hungry", "No difference"]}
+      - {id: sm_04, phase: 3, text: "Have you lost weight without trying?", options: *yn, urgent: true}
+      - {id: sm_05, phase: safety, text: "Have you vomited blood, or passed black or bloody stools?", options: *yn, red_flag: RF-BLEED-01}
+
+  urine:
+    targets: [GM]
+    questions:
+      - {id: ur_01, phase: 1, text: "Do you have burning or pain when you pass urine?", options: *yn}
+      - {id: ur_02, phase: 2, text: "Are you passing urine more often, or waking at night to pass urine?", options: *yn}
+      - {id: ur_03, phase: 2, text: "Do you have fever, or pain in your lower back or side?", options: *yn}
+      - {id: ur_04, phase: 3, text: "Have you seen blood in your urine?", options: *yn, urgent: true}
+
+  chest_discomfort:
+    targets: [CARDIO, GM]
+    questions:
+      - {id: cd_01, phase: 1, text: "When do you feel the chest discomfort?", options: ["When walking or climbing stairs", "When resting", "After meals or when lying down", "It comes and goes at any time"]}
+      - {id: cd_02, phase: 2, text: "What does it feel like?", options: ["Pressure or heaviness", "Burning", "Sharp, worse when breathing in", "Not sure"]}
+      - {id: cd_03, phase: 2, text: "Do you get breathless more easily than before?", options: *yn}
+      - {id: cd_04, phase: 3, text: "Do you have high BP, sugar, smoke, or a family history of heart problems?", options: *yn}
+      - {id: cd_05, phase: safety, text: "Right now, is the pain spreading to your arm, jaw or back, or are you sweating or breathless with it?", options: *yn, red_flag: "EXISTING_CHEST_PAIN (map to current rule id)"}
+
+# ---------------------------------------------------------------------------
+# PROPOSED NEW RED-FLAG RULES (need your approval + clinician review)
+#   EMERGENCY screen + staff alert:
+#     PROPOSED_CAUDA_EQUINA            back pain + loss of bladder/bowel control or saddle numbness
+#     PROPOSED_OPEN_OR_DEFORMED_FRACTURE  limb bent out of shape or bone through skin
+#     PROPOSED_SUDDEN_VISION_LOSS      sudden loss of sight in one eye / new double vision, now
+#     PROPOSED_RAPID_WEAKNESS          weakness spreading over days or both legs suddenly weak
+#     PROPOSED_NECK_INJURY             neck pain after a fall or road accident
+#   URGENT (priority tag for staff, no emergency screen):
+#     PROPOSED_HOT_JOINT               hot, red, very painful joint with fever
+#     PROPOSED_CALF_CLOT               one calf swollen, warm and painful
+# Each new rule needs: free-text phrases, 2 golden cases, positive/negative tests.
+# ---------------------------------------------------------------------------

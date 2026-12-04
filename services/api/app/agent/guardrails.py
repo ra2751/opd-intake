@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from pydantic import ValidationError
 
-from app.agent.schemas import FREE_TEXT_ID, NextStepReply, SummaryReply
+from app.agent.schemas import FREE_TEXT_ID, ChiefComplaintReply, NextStepReply
 
 PROBABILITY_TOLERANCE: Final[float] = 0.02
 
@@ -111,19 +112,144 @@ def parse_json_object(raw: str) -> dict[str, object]:
     return value
 
 
+# ---- the patient's own words ----------------------------------------------------------------
+
+_DIGIT_WORDS: Final[dict[str, str]] = {
+    w: str(i)
+    for i, w in enumerate(
+        [
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+            "twelve",
+            "thirteen",
+            "fourteen",
+            "fifteen",
+            "sixteen",
+            "seventeen",
+            "eighteen",
+            "nineteen",
+            "twenty",
+        ]  # noqa: SIM905
+    )
+} | {"thirty": "30", "forty": "40", "fifty": "50", "hundred": "100"}
+_A_UNIT: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:a|an|one)\s+(?=(?:minute|hour|day|week|fortnight|month|year)s?\b)"
+)
+# Joining words a chief complaint may use even if the patient did not.
+_FUNCTION_WORDS: Final[frozenset[str]] = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "and",
+        "or",
+        "but",
+        "of",
+        "in",
+        "on",
+        "at",
+        "to",
+        "for",
+        "from",
+        "with",
+        "without",
+        "since",
+        "by",
+        "my",
+        "his",
+        "her",
+        "their",
+        "its",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "has",
+        "have",
+        "had",
+        "do",
+        "does",
+        "did",
+        "not",
+        "no",
+        "very",
+        "some",
+        "any",
+        "this",
+        "that",
+        "these",
+        "those",
+        "when",
+        "while",
+        "after",
+        "before",
+        "during",
+        "about",
+        "since",
+        "than",
+        "then",
+        "also",
+        "both",
+    ]  # noqa: SIM905
+)
+
+
+def normalise_numbers(text: str) -> str:
+    """Lower-case, number words to digits, and "a week" / "an hour" to "1 week" / "1 hour", so
+    "three days" and "3 days" compare equal."""
+    lowered = _A_UNIT.sub("1 ", text.lower())
+    return re.sub(r"[a-z]+", lambda m: _DIGIT_WORDS.get(m.group(0), m.group(0)), lowered)
+
+
+def _stem(word: str) -> str:
+    for suffix in ("ing", "ed", "es", "s", "ly"):
+        if len(word) > len(suffix) + 2 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
+def words_not_from_patient(text: str, sources: Sequence[str]) -> list[str]:
+    """Words in `text` (a chief complaint) that the patient did not use: not in the complaint,
+    a free-text answer, or a question they answered Yes to. Plural/tense endings, number words
+    and joining words are allowed."""
+    allowed = {_stem(w) for s in sources for w in re.findall(r"[a-z0-9]+", normalise_numbers(s))}
+    words = re.findall(r"[a-z0-9]+", normalise_numbers(text))
+    return [w for w in words if w not in _FUNCTION_WORDS and _stem(w) not in allowed]
+
+
 @dataclass(frozen=True)
 class NextStepContext:
     bank_ids: frozenset[str]
     asked: frozenset[str]
     free_text_available: bool
+    patient_text: str = ""  # condition words in the chief complaint are allowed if found here
 
 
 def validate_next_step(raw: str, ctx: NextStepContext) -> NextStepReply:
-    phrase = diagnosis_like(raw)
+    data = parse_json_object(raw)
+    chief = data.get("chief_complaint")
+    # The chief complaint may repeat the patient's own condition words ("my migraine"); the
+    # rest of the reply may not name a condition at all.
+    rest = raw.replace(chief, "") if isinstance(chief, str) and chief else raw
+    phrase = diagnosis_like(rest) or (
+        diagnosis_like(chief, ctx.patient_text) if isinstance(chief, str) else None
+    )
     if phrase:
         raise GuardrailError(f"diagnosis-like text: {phrase!r}")
     try:
-        reply = NextStepReply.model_validate(parse_json_object(raw))
+        reply = NextStepReply.model_validate(data)
     except ValidationError as exc:
         raise GuardrailError(f"wrong format: {exc.error_count()} error(s)") from exc
     total = sum(reply.target_probs.as_dict().values())
@@ -142,13 +268,20 @@ def validate_next_step(raw: str, ctx: NextStepContext) -> NextStepReply:
     return reply
 
 
-def validate_summary(raw: str, patient_text: str) -> SummaryReply:
+def validate_chief_complaint(
+    raw: str, patient_text: str, sources: Sequence[str] | None = None
+) -> ChiefComplaintReply:
+    """The summary step's reply: only the chief complaint, with no diagnosis-like wording and,
+    when `sources` are given, only the patient's own words."""
     try:
-        reply = SummaryReply.model_validate(parse_json_object(raw))
+        reply = ChiefComplaintReply.model_validate(parse_json_object(raw))
     except ValidationError as exc:
         raise GuardrailError(f"wrong format: {exc.error_count()} error(s)") from exc
-    for text in (reply.patient_summary, reply.doctor_card.chief_complaint):
-        phrase = diagnosis_like(text, patient_text)
-        if phrase:
-            raise GuardrailError(f"diagnosis-like text: {phrase!r}")
+    phrase = diagnosis_like(reply.chief_complaint, patient_text)
+    if phrase:
+        raise GuardrailError(f"diagnosis-like text: {phrase!r}")
+    if sources is not None:
+        extra = words_not_from_patient(reply.chief_complaint, sources)
+        if extra:
+            raise GuardrailError(f"words the patient did not use: {extra}")
     return reply

@@ -30,8 +30,10 @@ BodyArea = Literal["head", "chest", "abdomen", "back", "arm", "leg", "general"]
 BODY_AREAS: Final[tuple[str, ...]] = ("head", "chest", "abdomen", "back", "arm", "leg", "general")
 
 MAX_TEXT_CHARS: Final[int] = 500
-MAX_QUESTIONS: Final[int] = 6  # 5 from the bank + 1 free-form (CLAUDE.md §2, rule 6)
-EARLY_STOP_PROBABILITY: Final[float] = 0.80
+# The danger-sign checklist, then up to 5 more (one may be free-form) (CLAUDE.md §2, rule 6).
+MAX_QUESTIONS: Final[int] = 6
+EARLY_STOP_PROBABILITY: Final[float] = 0.70
+LLM_TEMPERATURE: Final[float] = 0.0  # steadier routing: same inputs, same answer
 
 FREE_TEXT_ID: Final[str] = "free_text"
 FREE_TEXT_QUESTION: Final[str] = (
@@ -39,6 +41,14 @@ FREE_TEXT_QUESTION: Final[str] = (
 )
 COMPLAINT_QUESTION: Final[str] = "What is the main problem that brings you here today?"
 FOLLOW_UP_ID: Final[str] = "follow_up"
+DANGER_SCREEN_ID: Final[str] = "danger_screen"
+DANGER_SCREEN_QUESTION: Final[str] = (
+    "Before we continue: do you have any of these right now? Tick all that apply."
+)
+NONE_OF_THESE: Final[str] = "None of these"
+# Ticked on the checklist, or "Not sure" to a danger-sign question: never treated as "No". The
+# session gets an urgent staff priority tag so staff check the patient right away.
+NOT_SURE_SIGN: Final[str] = "I am not sure about one of these"
 EMERGENCY_MESSAGE: Final[str] = (
     "Please stay where you are. A staff member is coming to help you now. "
     "If you feel worse, tell the nearest staff member straight away."
@@ -94,18 +104,16 @@ class NextStepReply(_Strict):
     question_id: str = Field(max_length=20)
     target_probs: TargetProbs
     stop: bool
+    # Written only when stopping (else ""): the doctor card's chief complaint, in the patient's
+    # own words. Saves a separate summary call on the last screen.
+    chief_complaint: str = Field(default="", max_length=120)
 
 
-class DoctorCardDraft(_Strict):
-    """The two doctor-card fields the LLM writes; code fills in the rest."""
+class ChiefComplaintReply(_Strict):
+    """The only text the LLM writes for the summary step: the doctor card's chief complaint.
+    The patient summary and every other card field are built in code from the exact answers."""
 
-    chief_complaint: str = Field(min_length=1, max_length=200)
-    duration: str = Field(max_length=60)  # "" when the patient did not say
-
-
-class SummaryReply(_Strict):
-    patient_summary: str = Field(min_length=1, max_length=600)
-    doctor_card: DoctorCardDraft
+    chief_complaint: str = Field(min_length=1, max_length=120)
 
 
 def _probs_schema() -> dict[str, object]:
@@ -123,23 +131,16 @@ NEXT_STEP_JSON_SCHEMA: Final[dict[str, object]] = {
         "question_id": {"type": "string"},
         "target_probs": _probs_schema(),
         "stop": {"type": "boolean"},
+        "chief_complaint": {"type": "string"},
     },
-    "required": ["question_id", "target_probs", "stop"],
+    "required": ["question_id", "target_probs", "stop", "chief_complaint"],
     "additionalProperties": False,
 }
 
 SUMMARY_JSON_SCHEMA: Final[dict[str, object]] = {
     "type": "object",
-    "properties": {
-        "patient_summary": {"type": "string"},
-        "doctor_card": {
-            "type": "object",
-            "properties": {"chief_complaint": {"type": "string"}, "duration": {"type": "string"}},
-            "required": ["chief_complaint", "duration"],
-            "additionalProperties": False,
-        },
-    },
-    "required": ["patient_summary", "doctor_card"],
+    "properties": {"chief_complaint": {"type": "string"}},
+    "required": ["chief_complaint"],
     "additionalProperties": False,
 }
 
@@ -238,11 +239,17 @@ class ComplaintRequest(_Strict):
 
 
 class AnswerRequest(_Strict):
+    """`answer` for every question except the danger-sign checklist, which takes `selected`
+    (the ticked signs, or just "None of these")."""
+
     question_id: Annotated[str, StringConstraints(min_length=1, max_length=20)]
-    answer: PatientText
+    answer: PatientText | None = None
+    selected: list[Annotated[str, StringConstraints(min_length=1, max_length=120)]] | None = Field(
+        default=None, max_length=12
+    )
 
 
-QuestionKind = Literal["bank", "free_text", "fixed", "follow_up_screen"]
+QuestionKind = Literal["danger_screen", "bank", "free_text", "fixed"]
 
 
 class QuestionStep(_Strict):
@@ -250,6 +257,7 @@ class QuestionStep(_Strict):
     question_id: str
     text: str
     options: list[str] | None  # None: free-text answer
+    multi_select: bool = False  # the danger-sign checklist: tick any, or "None of these"
     kind: QuestionKind
     number: int
     max_questions: int = MAX_QUESTIONS

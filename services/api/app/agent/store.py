@@ -96,6 +96,30 @@ class IntakeStore:
                 {"s": session_id, "q": questions_asked, "r": rules_version},
             )
 
+    async def record_urgent(self, session_id: str, events: list[dict[str, str]]) -> None:
+        """Urgent signs (rules with level urgent): red_flag_events rows for the staff feed and an
+        audit entry. The session is not an emergency; the review flag is set with the summary."""
+        async with self._engine.begin() as conn:
+            for event in events:
+                await conn.execute(
+                    text(
+                        "INSERT INTO app.red_flag_events (session_id, rule_id, matched_text) "
+                        "VALUES (:s, :r, :m)"
+                    ),
+                    {"s": session_id, "r": event["rule_id"], "m": event["matched"]},
+                )
+            await conn.execute(
+                text(
+                    "INSERT INTO app.audit_log (actor_id, role, action, entity, entity_id, after) "
+                    "VALUES ('kiosk', 'system', 'urgent_flag', 'intake_session', :s, "
+                    "CAST(:after AS jsonb))"
+                ),
+                {
+                    "s": session_id,
+                    "after": json.dumps({"rule_ids": [e["rule_id"] for e in events]}),
+                },
+            )
+
     async def record_emergency(self, session_id: str, events: list[dict[str, str]]) -> None:
         """red_flag_events rows (the staff alert feed), status, and an audit entry."""
         async with self._engine.begin() as conn:
