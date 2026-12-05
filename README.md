@@ -19,6 +19,18 @@ docs/            design, model and governance documents
 .github/workflows/  CI (ci.yml)
 ```
 
+## Governance documents
+
+- [System card](docs/system_card.md): purpose, users, data, how it decides, eval results, limits,
+  regulation note, learning loop.
+- [Governance controls](docs/governance_controls.md): every control, where it lives in the code and
+  how it is tested.
+- [Risk register](docs/risk_register.md)
+- [Runbook](docs/runbook.md): what to do in an incident, the kill switch, demo-day reset.
+- [Consent notice draft](docs/dpdp_consent_text.md) (draft for legal review)
+- [Synthetic data sheet](docs/synthetic_data_sheet.md)
+- [No-show model card](docs/model_card_noshow.md) and [eval waivers](docs/waivers.md)
+
 ## Setup
 
 Copy `.env.example` to `.env` and fill in values locally. Never commit `.env`.

@@ -119,6 +119,8 @@ Status: done (2026-12-04). Part A: Supabase Auth with roles and route guards, de
 - `system_card.md`, `risk_register.md`, `runbook.md` (incident + kill switch), DPDP consent text, data sheet for the synthetic data.
 - **Accept:** each control in the design doc's governance table points to an artefact or code path.
 
+Status: done (2026-12-05). Documents only; no code, AI, agent, rules, question bank or eval file changed. [System card](system_card.md) (purpose, users, data, how it decides, eval summary, limits, regulation note; learning-loop section unchanged), [governance controls](governance_controls.md) (one table of 22 controls with file paths, checked by `services/api/tests/test_governance_docs.py`), [risk register](risk_register.md) (R-04 to R-16 added), [runbook](runbook.md) (9 incidents plus the kill switch), [consent notice draft](dpdp_consent_text.md) (draft for legal review), [synthetic data sheet](synthetic_data_sheet.md).
+
 ### T15 Demo script + dry run (45 min)
 - 10–12 minute path: problem (1 min) → kiosk normal patient (2) → red-flag patient (1) → staff override (1) → doctor card (1) → KPIs (1.5) → governance tab + eval report (2) → roadmap: clinical module, MCP, Hindi/voice, real HIS adapters, GCP (1.5).
 - Warm Render and Supabase 10 minutes before; local run as backup; screen recording as last resort.

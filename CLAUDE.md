@@ -75,7 +75,7 @@ opd-intake/
 │   ├── question_bank/           # questions per routing target (YAML)
 │   └── golden_set/              # 107 labelled cases (JSONL): 60 normal, 22 red-flag, 20 ambiguous, 5 prompt-injection
 ├── evals/                       # eval suites + thresholds.yaml
-├── docs/                        # DESIGN.md, system_card.md, model_card_noshow.md, risk_register.md, runbook.md, demo_script.md
+├── docs/                        # DESIGN.md, system_card.md, governance_controls.md, risk_register.md, runbook.md, dpdp_consent_text.md, synthetic_data_sheet.md, model_card_noshow.md, waivers.md, demo_script.md
 └── .github/workflows/           # ci.yml, deploy.yml
 ```
 
