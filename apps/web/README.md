@@ -37,7 +37,8 @@ npm run e2e:walkthroughs # against the local API on a fresh demo morning (local 
                          # (high priority) -> seen -> next; emergency acknowledge -> resolve;
                          # undo no-show; kill switch on -> the kiosk uses the fixed
                          # questionnaire -> off (audited); model switch (audited); reviewer
-                         # marks a queued case; manager views each dashboard
+                         # marks a queued case; manager views each dashboard; manager ticks
+                         # "Done" on the no-show list and undoes it
 ```
 
 Screenshots and accessibility results go to `e2e-output/` (not committed). The devserver and
@@ -89,6 +90,13 @@ after `make test` (it seeds the demo patients when it starts).
   and model switch, each with a reason; the API writes the audit log). `Feedback.tsx` is the 1–5
   rating on the front desk and doctor pages. Every number comes from the API (database tables or
   the eval report files); a value from seeded demo data carries a "Simulated" badge. Trends are
-  small inline SVG bars with a screen-reader table (no chart dependency).
+  small inline SVG bars with a screen-reader table (no chart dependency). Step 2c: each KPI card has
+  a status word with an icon (Improving, Stable, Needs attention; never colour alone) and a "so
+  what" line; the dashboard shows open alerts and the average time to acknowledge (links to the
+  Front desk); Governance opens with a one-line verdict on the latest eval run; the report links
+  carry a three-line no-show model card summary (`ReportLinks` in `board.tsx`); Learning shows the
+  top 3 override reasons as sentences and how old the oldest waiting case is; the no-show list
+  has a 48 px "Done" tick per patient (audited by the API); the Front desk shows the oldest open
+  alert in minutes.
 - The kiosk sends its id (`?kiosk=kiosk-2` on its start URL, or `VITE_KIOSK_ID`; default
   `kiosk-1`) so an emergency alert says where the patient is.

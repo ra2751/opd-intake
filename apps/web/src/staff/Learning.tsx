@@ -8,7 +8,7 @@ import { ErrorBanner } from '@/kiosk/Shell'
 
 import type { Clinic, QueueCase } from './api'
 import { useAuth } from './auth'
-import { LoadState, Section } from './board'
+import { LoadState, Section, SimulatedBadge } from './board'
 import { errorText, pct, useBoard } from './boardData'
 import { dateIST, dateTimeIST } from './format'
 import { Badge, Notice, PageTitle, RadioCards, ReasonField } from './ui'
@@ -34,35 +34,85 @@ export function Learning() {
       {!p ? (
         <LoadState error={panel.isError} />
       ) : (
-        <div className="mb-8 grid gap-4 md:grid-cols-2">
-          <Card title={t('learning.overrideByWeek')}>
-            {p.override_rate_by_week.length === 0 ? (
+        <>
+          <section
+            aria-label={t('learning.topThree')}
+            className="mb-6 flex flex-col gap-3 rounded-kiosk border-2 border-line bg-surface p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p className="text-lead font-bold" role="status">
+                {p.queue_pending_total === 0
+                  ? t('learning.waitingNone')
+                  : p.queue_oldest_days
+                    ? t('learning.waiting', {
+                        count: p.queue_pending_total,
+                        days: p.queue_oldest_days,
+                      })
+                    : t('learning.waitingToday', {
+                        count: p.queue_pending_total,
+                      })}
+              </p>
+              <SimulatedBadge show={p.queue_simulated} />
+            </div>
+            <h2 className="text-body font-semibold">{t('learning.topThree')}</h2>
+            {p.top_override_reasons.length === 0 ? (
               <p className="text-base text-ink-muted">{t('learning.noReasons')}</p>
             ) : (
-              <ul className="text-base">
-                {p.override_rate_by_week.map((w) => (
-                  <li key={w.week_start} className="flex justify-between gap-4 border-b border-line py-1">
-                    <span>{t('learning.week', { date: dateIST(w.week_start) })}</span>
-                    <span className="font-semibold">
-                      {t('learning.weekLine', { rate: pct(w.override_rate), overridden: w.overridden, decided: w.decided })}
-                    </span>
+              <ol className="flex list-decimal flex-col gap-1 pl-6 text-body">
+                {p.top_override_reasons.slice(0, 3).map((r) => (
+                  <li key={r.reason}>
+                    {r.reason === '(no reason given)'
+                      ? t('learning.noReasonGiven', { count: r.count })
+                      : t('learning.reasonSentence', {
+                          count: r.count,
+                          reason: sentence(r.reason),
+                        })}
                   </li>
                 ))}
-              </ul>
+              </ol>
             )}
-          </Card>
-          <Card title={t('learning.topReasons')}>
-            <CountList items={p.top_override_reasons.map((r) => ({ key: r.reason, text: r.reason, count: r.count }))} />
-          </Card>
-          <Card title={t('learning.doctorReasons')}>
-            <CountList
-              items={p.doctor_thumbs_down_by_reason.map((r) => ({ key: r.code, text: r.text, count: r.count }))}
-            />
-          </Card>
-          <Card title={t('learning.queueByReason')}>
-            <CountList items={p.queue_pending_by_reason.map((r) => ({ key: r.code, text: r.text, count: r.count }))} />
-          </Card>
-        </div>
+          </section>
+          <div className="mb-8 grid gap-4 md:grid-cols-2">
+            <Card title={t('learning.overrideByWeek')}>
+              {p.override_rate_by_week.length === 0 ? (
+                <p className="text-base text-ink-muted">{t('learning.noReasons')}</p>
+              ) : (
+                <ul className="text-base">
+                  {p.override_rate_by_week.map((w) => (
+                    <li key={w.week_start} className="flex justify-between gap-4 border-b border-line py-1">
+                      <span>{t('learning.week', { date: dateIST(w.week_start) })}</span>
+                      <span className="font-semibold">
+                        {t('learning.weekLine', {
+                          rate: pct(w.override_rate),
+                          overridden: w.overridden,
+                          decided: w.decided,
+                        })}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card title={t('learning.doctorReasons')}>
+              <CountList
+                items={p.doctor_thumbs_down_by_reason.map((r) => ({
+                  key: r.code,
+                  text: r.text,
+                  count: r.count,
+                }))}
+              />
+            </Card>
+            <Card title={t('learning.queueByReason')}>
+              <CountList
+                items={p.queue_pending_by_reason.map((r) => ({
+                  key: r.code,
+                  text: r.text,
+                  count: r.count,
+                }))}
+              />
+            </Card>
+          </div>
+        </>
       )}
 
       <Section title={t('learning.queue', { count: queue.data?.count ?? 0 })}>
@@ -87,14 +137,24 @@ export function Learning() {
                     </p>
                     <p className="text-sm text-ink-muted">{dateTimeIST(item.created_at)}</p>
                     {item.doctor_card?.chief_complaint ? (
-                      <p>{t('learning.complaint', { text: item.doctor_card.chief_complaint })}</p>
+                      <p>
+                        {t('learning.complaint', {
+                          text: item.doctor_card.chief_complaint,
+                        })}
+                      </p>
                     ) : null}
                     {item.suggested_target ? (
-                      <p>{t('learning.suggested', { clinic: clinicName(item.suggested_target) })}</p>
+                      <p>
+                        {t('learning.suggested', {
+                          clinic: clinicName(item.suggested_target),
+                        })}
+                      </p>
                     ) : null}
                     {item.final_target && item.final_target !== item.suggested_target ? (
                       <p>
-                        {t('learning.staffChose', { clinic: clinicName(item.final_target) })}
+                        {t('learning.staffChose', {
+                          clinic: clinicName(item.final_target),
+                        })}
                         {item.override_reason ? ` – ${item.override_reason}` : ''}
                       </p>
                     ) : null}
@@ -129,6 +189,11 @@ export function Learning() {
       ) : null}
     </>
   )
+}
+
+/** The API lower-cases reasons to group them; start the quoted sentence with a capital. */
+function sentence(reason: string): string {
+  return reason.charAt(0).toUpperCase() + reason.slice(1)
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
@@ -175,7 +240,10 @@ function ReviewDialog({
   const save = useMutation({
     mutationFn: () =>
       guard(() =>
-        api!.review(item.session_id, note.trim() ? { correct_target: clinic!, note: note.trim() } : { correct_target: clinic! }),
+        api!.review(
+          item.session_id,
+          note.trim() ? { correct_target: clinic!, note: note.trim() } : { correct_target: clinic! },
+        ),
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['board'] })

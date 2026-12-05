@@ -372,6 +372,7 @@ async def seed_visit(
         [(UNSURE_SIGN_ID, "unsure on danger sign: the danger-sign checklist",
           checked_in + timedelta(minutes=2), True)] if visit.unsure else []
     ):  # fmt: skip
+        ack_after = rng.choice((1, 2, 2, 3, 5)) if done else 0  # minutes to "staff on the way"
         event = (
             await conn.execute(
                 text(
@@ -380,13 +381,14 @@ async def seed_visit(
                     "VALUES (:s, :r, :m, :at, :ack, :by, :res, :by) RETURNING id"
                 ),
                 {"s": sid, "r": rule, "m": matched, "at": alerted,
-                 "ack": alerted + timedelta(minutes=1) if done else None,
-                 "res": alerted + timedelta(minutes=6) if done else None,
+                 "ack": alerted + timedelta(minutes=ack_after) if done else None,
+                 "res": alerted + timedelta(minutes=ack_after + 5) if done else None,
                  "by": DESK_WHO if done else None},
             )
         ).scalar_one()  # fmt: skip
         if done:
-            for action, minutes in (("alert_acknowledge", 1), ("alert_resolve", 6)):
+            for action, minutes in (("alert_acknowledge", ack_after),
+                                    ("alert_resolve", ack_after + 5)):  # fmt: skip
                 await _audit(conn, "front_desk", action, "red_flag_event", str(event),
                              {"by": DESK_WHO}, alerted + timedelta(minutes=minutes))  # fmt: skip
 

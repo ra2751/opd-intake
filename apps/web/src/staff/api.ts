@@ -177,11 +177,37 @@ export interface OverrideRate {
   trend: TrendPoint[]
 }
 
+/** Improving, Stable or Needs attention, from the 7-day trend (null: too few days of data). */
+export type TrendStatus = 'improving' | 'stable' | 'attention' | null
+
+/** Which no-show scorer is in use (the real scorer state, app/ml/store.py). */
+export interface ScorerStatus {
+  method: 'model' | 'rules'
+  version: string
+  message: string | null
+  latest_model: { version: string; passed_gate: boolean; trained_at: string } | null
+}
+
+export interface AlertSummary {
+  open_now: number
+  open_simulated: boolean
+  avg_ack_minutes: number | null
+  acknowledged: number
+  simulated: boolean
+}
+
 export interface Kpis {
   days: number
   from: string
   to: string
-  wait_minutes: { value: number | null; patients: number; simulated: boolean; trend: TrendPoint[] }
+  wait_minutes: {
+    value: number | null
+    patients: number
+    simulated: boolean
+    trend: TrendPoint[]
+    status: TrendStatus
+    detail: { over: number; of: number; minutes: number }
+  }
   consult_minutes: {
     with_kiosk: number | null
     consults: number
@@ -189,11 +215,51 @@ export interface Kpis {
     baseline_note: string | null
     simulated: boolean
     trend: TrendPoint[]
+    status: TrendStatus
   }
-  no_show_rate: { value: number | null; appointments: number; simulated: boolean; trend: TrendPoint[] }
-  allocation: { eval_top1: GateFromReport | null; override: OverrideRate }
-  satisfaction: { value: number | null; ratings: number; simulated: boolean; trend: TrendPoint[] }
+  no_show_rate: {
+    value: number | null
+    appointments: number
+    simulated: boolean
+    trend: TrendPoint[]
+    status: TrendStatus
+    detail: { missed: number; of: number }
+  }
+  allocation: {
+    eval_top1: GateFromReport | null
+    override: OverrideRate
+    status: TrendStatus
+    detail: { moved: number; of: number }
+  }
+  satisfaction: {
+    value: number | null
+    ratings: number
+    simulated: boolean
+    trend: TrendPoint[]
+    status: TrendStatus
+    detail: { good: number; of: number; score: number }
+  }
+  alerts: AlertSummary
+  noshow_scorer: ScorerStatus
 }
+
+/** The one-line verdict on the latest eval run, from the report file and the active waivers. */
+export type ExamVerdict =
+  | { available: false }
+  | {
+      available: true
+      report: string
+      date: string
+      passed: boolean
+      safety_total: number
+      safety_met: number
+      safety_failed: string[]
+      other_total: number
+      other_met: number
+      waived: number
+      waived_until: string | null
+      failed: string[]
+    }
 
 export interface Rate {
   value: number | null
@@ -214,6 +280,8 @@ export interface Governance {
   days: number
   from: string
   to: string
+  verdict: ExamVerdict
+  noshow_scorer: ScorerStatus
   cost: {
     sessions: number
     p50_inr: number | null
@@ -273,7 +341,9 @@ export interface HighRisk {
     reasons: string[]
     reminder_sent: boolean
     suggestion: string
+    contacted: { at: string; by: string } | null
   }[]
+  contacted: number
   scorer: { method: 'model' | 'rules'; version: string; message: string | null }
 }
 
@@ -282,6 +352,8 @@ export interface LearningPanel {
   override_rate_by_week: { week_start: string; decided: number; overridden: number; override_rate: number }[]
   top_override_reasons: { reason: string; count: number }[]
   queue_pending_total: number
+  queue_oldest_days: number | null
+  queue_simulated: boolean
   queue_pending_by_reason: { code: string; text: string; count: number }[]
   doctor_thumbs_down_by_reason: { code: string; text: string; count: number }[]
 }
@@ -349,6 +421,13 @@ export function staffApi(token: string) {
     kpis: () => request<Kpis>('GET', '/api/manager/kpis', undefined, h),
     governance: () => request<Governance>('GET', '/api/governance/metrics', undefined, h),
     highRisk: () => request<HighRisk>('GET', '/api/manager/noshow/high-risk', undefined, h),
+    contacted: (appointmentId: string, done: boolean) =>
+      request<{ appointment_id: string; contacted: { at: string; by: string } | null }>(
+        'POST',
+        `/api/manager/noshow/${appointmentId}/contacted`,
+        { done },
+        h,
+      ),
     learningPanel: () => request<LearningPanel>('GET', '/api/manager/learning', undefined, h),
     learningQueue: () =>
       request<{ items: QueueCase[]; count: number }>('GET', '/api/learning/queue?status=pending', undefined, h),

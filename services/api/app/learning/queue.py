@@ -11,14 +11,18 @@ Every write here also writes app.audit_log in the same transaction.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.auth.roles import Actor
 from app.llm.redaction import KnownPII, redact
+
+IST: Final = ZoneInfo("Asia/Kolkata")
 
 # Reason code -> plain words. Must match the app.learning_queue view (migration 0010).
 REASONS: Final[dict[str, str]] = {
@@ -303,9 +307,26 @@ async def learning_panel(conn: AsyncConnection, weeks: int = 8) -> dict[str, Any
         {"w": weeks},
     )
     doctor_counts = {m["reason_code"]: int(m["n"]) for m in doctor.mappings()}
-    total_pending = (
-        await conn.execute(text("SELECT count(*) FROM app.learning_queue WHERE status = 'pending'"))
-    ).scalar_one()
+    # The queue view already leaves out test sessions (migration 0010).
+    pending_row = (
+        (
+            await conn.execute(
+                text(
+                    "SELECT count(*) AS n, min(q.created_at) AS oldest, "
+                    "coalesce(bool_or(s.simulated), false) AS simulated "
+                    "FROM app.learning_queue q JOIN app.intake_sessions s ON s.id = q.session_id "
+                    "WHERE q.status = 'pending'"
+                )
+            )
+        )
+        .mappings()
+        .one()
+    )
+    total_pending = pending_row["n"]
+    oldest = pending_row["oldest"]
+    oldest_days = (
+        None if oldest is None else (datetime.now(IST).date() - oldest.astimezone(IST).date()).days
+    )
     return {
         "weeks": weeks,
         "override_rate_by_week": [
@@ -321,6 +342,8 @@ async def learning_panel(conn: AsyncConnection, weeks: int = 8) -> dict[str, Any
             {"reason": m["reason"], "count": int(m["n"])} for m in reasons.mappings()
         ],
         "queue_pending_total": int(total_pending),
+        "queue_oldest_days": oldest_days,
+        "queue_simulated": bool(pending_row["simulated"]),
         "queue_pending_by_reason": [
             {"code": code, "text": label, "count": pending.get(code, 0)}
             for code, label in REASONS.items()

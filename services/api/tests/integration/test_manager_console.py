@@ -18,7 +18,7 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-from app.agent.demo import serve
+from app.agent.demo import seed, serve
 from app.config import LLMSettings, configured_models
 from app.db.session import make_engine
 from app.llm.gateway import Gateway
@@ -322,3 +322,153 @@ def test_a_report_gate_table_is_read_and_scripted_reports_are_ignored() -> None:
     assert report.gates[0].waiver == "W-02" and report.gates[2].value is None
     assert parse_report("2026-12-04-1511-scripted-9a4f745b1874.md", REPORT) is None
     assert parse_report("../secrets-real-abcdef1.md", REPORT) is None
+
+
+# ---- step 2c: status words, "so what" lines, alerts, verdict, learning queue age ----
+
+
+async def _alert(url: str, sid: str, *, ack_minutes: int | None) -> None:
+    alerted = datetime.now(IST) - timedelta(minutes=10)
+    await _exec(
+        url,
+        "INSERT INTO app.red_flag_events (session_id, rule_id, matched_text, alerted_at, "
+        "acknowledged_at, acknowledged_by) VALUES (:s, 'RF-CARDIAC-01', 'test', :at, :ack, :by)",
+        {"s": sid, "at": alerted,
+         "ack": alerted + timedelta(minutes=ack_minutes) if ack_minutes is not None else None,
+         "by": "desk-1" if ack_minutes is not None else None},
+    )  # fmt: skip
+
+
+def test_every_kpi_card_has_a_status_word_and_a_so_what_count(client: httpx.Client) -> None:
+    kpis = client.get("/api/manager/kpis", headers=MANAGER).json()
+    for card in ("wait_minutes", "consult_minutes", "no_show_rate", "allocation", "satisfaction"):
+        assert kpis[card]["status"] in {"improving", "stable", "attention", None}
+    assert kpis["wait_minutes"]["detail"]["minutes"] == 30
+    assert kpis["allocation"]["detail"]["of"] <= 20  # the last 20 clinic decisions
+    assert kpis["satisfaction"]["detail"]["score"] == 4
+    assert kpis["noshow_scorer"]["method"] in {"model", "rules"}
+
+
+def test_a_long_real_wait_counts_in_the_so_what_line_and_test_traffic_does_not(
+    client: httpx.Client, migrated_test_db: str
+) -> None:
+    before = client.get("/api/manager/kpis", headers=MANAGER).json()["wait_minutes"]["detail"]
+    _run(_session(migrated_test_db, is_test=True, wait_minutes=45, consult_minutes=5, cost=0.1))
+    same = client.get("/api/manager/kpis", headers=MANAGER).json()["wait_minutes"]["detail"]
+    assert same == before
+    _run(_session(migrated_test_db, is_test=False, wait_minutes=45, consult_minutes=5, cost=0.1))
+    after = client.get("/api/manager/kpis", headers=MANAGER).json()["wait_minutes"]["detail"]
+    assert after["over"] == before["over"] + 1 and after["of"] == before["of"] + 1
+
+
+def test_alerts_open_now_match_the_front_desk_and_acknowledge_time_is_averaged(
+    client: httpx.Client, migrated_test_db: str
+) -> None:
+    before = client.get("/api/manager/kpis", headers=MANAGER).json()["alerts"]
+    open_sid = _run(_session(migrated_test_db, is_test=False, wait_minutes=1, consult_minutes=1,
+                             cost=0.1))  # fmt: skip
+    _run(_alert(migrated_test_db, open_sid, ack_minutes=None))
+    acked_sid = _run(_session(migrated_test_db, is_test=False, wait_minutes=1, consult_minutes=1,
+                              cost=0.1))  # fmt: skip
+    _run(_alert(migrated_test_db, acked_sid, ack_minutes=4))
+    test_sid = _run(_session(migrated_test_db, is_test=True, wait_minutes=1, consult_minutes=1,
+                             cost=0.1))  # fmt: skip
+    _run(_alert(migrated_test_db, test_sid, ack_minutes=None))  # test traffic: left out
+    after = client.get("/api/manager/kpis", headers=MANAGER).json()["alerts"]
+    assert after["open_now"] == before["open_now"] + 2  # acknowledged is still open
+    assert after["acknowledged"] == before["acknowledged"] + 1
+    assert after["avg_ack_minutes"] is not None
+    desk = client.get("/api/staff/queue", headers=DESK).json()
+    assert after["open_now"] == len(desk["alerts"])  # the same rule as the front desk
+    try:
+        assert set(after) == {"open_now", "open_simulated", "avg_ack_minutes", "acknowledged",
+                              "simulated"}  # fmt: skip
+    finally:
+        _run(_exec(migrated_test_db, "DELETE FROM app.red_flag_events WHERE session_id::text = "
+                   "ANY(:i)", {"i": [open_sid, acked_sid, test_sid]}))  # fmt: skip
+
+
+def test_governance_has_a_verdict_from_the_latest_report_and_the_scorer_state(
+    client: httpx.Client,
+) -> None:
+    gov = client.get("/api/governance/metrics", headers=MANAGER).json()
+    verdict, last = gov["verdict"], gov["change"]["last_eval"]
+    if last is None:
+        assert verdict == {"available": False}
+    else:
+        assert verdict["report"] == last["name"] and verdict["safety_total"] == 3
+        waived = verdict["waived"]
+        assert waived == 0 or verdict["waived_until"] in {w["expires"] for w in
+                                                          gov["change"]["waivers"]}  # fmt: skip
+    assert gov["noshow_scorer"]["method"] in {"model", "rules"}
+
+
+def test_the_learning_panel_says_how_old_the_oldest_waiting_case_is(client: httpx.Client) -> None:
+    panel = client.get("/api/manager/learning", headers=MANAGER).json()
+    if panel["queue_pending_total"] == 0:
+        assert panel["queue_oldest_days"] is None
+    else:
+        assert panel["queue_oldest_days"] >= 0
+    assert isinstance(panel["queue_simulated"], bool)
+
+
+# ---- step 2c item 7: the no-show list's "Done" tick ----
+
+
+async def _tomorrow_appointment(url: str) -> str:
+    """A booked appointment tomorrow in a demo clinic, for a test patient."""
+    await seed(url)  # the demo clinics' slots for the next days (idempotent)
+    [patient] = await _exec(
+        url,
+        "INSERT INTO his.patients (phone, name, age, sex) VALUES (:ph, 'Tick Testpatient', 50, "
+        "'female') RETURNING id",
+        {"ph": f"+917{random.randrange(10**8, 10**9)}"},
+    )
+    MADE["patients"].append(str(patient["id"]))
+    tomorrow = (datetime.now(IST) + timedelta(days=1)).date()
+    [row] = await _exec(
+        url,
+        "INSERT INTO his.appointments (slot_id, patient_id, status, channel, booked_at, "
+        "slot_start) SELECT sl.id, :p, 'booked', 'pre_booked', now(), sl.start_at "
+        "FROM his.slots sl "
+        "JOIN his.practitioners pr ON pr.id = sl.practitioner_id "
+        "WHERE pr.name = 'Dr Demo GM' AND (sl.start_at AT TIME ZONE 'Asia/Kolkata')::date = :d "
+        "AND NOT EXISTS (SELECT 1 FROM his.appointments a WHERE a.slot_id = sl.id "
+        "AND a.status <> 'cancelled') ORDER BY sl.start_at DESC LIMIT 1 RETURNING id",
+        {"p": str(patient["id"]), "d": tomorrow},
+    )
+    return str(row["id"])
+
+
+def test_the_done_tick_is_audited_refuses_a_repeat_and_only_staff_roles_may_tick(
+    client: httpx.Client, migrated_test_db: str
+) -> None:
+    appointment = _run(_tomorrow_appointment(migrated_test_db))
+    path = f"/api/manager/noshow/{appointment}/contacted"
+    try:
+        assert client.post(path, json={"done": True}, headers=DOCTOR).status_code == 403
+        ticked = client.post(path, json={"done": True}, headers=DESK)
+        assert ticked.status_code == 200 and ticked.json()["contacted"]["by"] == "desk-1"
+        assert client.post(path, json={"done": True}, headers=MANAGER).status_code == 409
+        audit = [r for r in _audit(migrated_test_db, "noshow_contacted")][-1]
+        assert audit["actor_id"] == "desk-1" and audit["role"] == "front_desk"
+        assert (
+            audit["before"] == {"contacted": None} and audit["after"]["contacted"]["by"] == "desk-1"
+        )
+        unticked = client.post(path, json={"done": False}, headers=ADMIN)
+        assert unticked.status_code == 200 and unticked.json()["contacted"] is None
+        last = _audit(migrated_test_db, "noshow_contacted")[-1]
+        assert last["actor_id"] == "admin-1" and last["after"] == {"contacted": None}
+        assert client.post(path, json={"done": False}, headers=ADMIN).status_code == 409
+        missing = "/api/manager/noshow/00000000-0000-0000-0000-000000000000/contacted"
+        assert client.post(missing, json={"done": True}, headers=DESK).status_code == 404
+        assert client.post(path, json={"done": "yes", "x": 1}, headers=DESK).status_code == 422
+    finally:
+        _run(_exec(migrated_test_db, "DELETE FROM his.appointments WHERE id = :a",
+                   {"a": appointment}))  # fmt: skip
+
+
+def test_the_high_risk_list_says_which_were_contacted(client: httpx.Client) -> None:
+    found = client.get("/api/manager/noshow/high-risk", headers=MANAGER).json()
+    assert found["contacted"] == sum(1 for i in found["high_risk"] if i["contacted"])
+    assert all("contacted" in i for i in found["high_risk"])

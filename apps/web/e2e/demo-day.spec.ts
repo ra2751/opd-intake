@@ -22,6 +22,7 @@ test('D1 front desk on the demo morning', async ({ page }, info) => {
   await expect(items.first()).toContainText('Where: Main entrance kiosk, ground floor')
   await expect(items.nth(1)).toContainText('Urgent')
   await expect(page.getByRole('heading', { name: 'Missed appointments today (1)' })).toBeVisible()
+  await expect(page.getByText(/^Oldest open alert: \d+ min$/)).toBeVisible()
   await expect(page.getByText('priority:', { exact: false })).toHaveCount(0)
   await expect(page.getByRole('cell', { name: 'Follow-up', exact: true })).toHaveCount(3)
   await checkScreen(page, info, 'D1-front-desk', 'demo-day')
@@ -53,6 +54,13 @@ for (const [label, menu] of [
     for (const card of ['Average wait', 'Doctor minutes per consult', 'No-show rate', 'Correct allocation', 'Staff satisfaction'])
       await expect(page.getByRole('heading', { name: card, level: 3 })).toBeVisible()
     await expect(page.getByText('Simulated', { exact: true }).first()).toBeVisible() // demo data is labelled
+    // Every card says Improving, Stable or Needs attention (or too few days), and a "so what" line.
+    await expect(page.getByText(/^(Improving|Stable|Needs attention|Too few days for a trend)/)).toHaveCount(5)
+    await expect(page.getByText(/^Waited more than 30 min: \d+ of \d+ patients\.$/)).toBeVisible()
+    await expect(page.getByText(/^Moved to another clinic by staff: \d+ of the last \d+ patients\.$/)).toBeVisible()
+    const alerts = page.getByRole('region', { name: 'Safety alerts' })
+    await expect(alerts.getByRole('link', { name: /Alerts open now\s*2/ })).toBeVisible() // the morning's 2
+    await expect(page.getByText('Status: simple rules in use;', { exact: false }).or(page.getByText(/^Status: model /))).toBeVisible()
     await checkScreen(page, info, `D3-${label.toLowerCase()}-dashboard`, 'demo-day')
     await openPage(page, 'Front desk')
     await expect(page.getByRole('heading', { name: "Today's patients (21)" })).toBeVisible()
@@ -67,6 +75,7 @@ test('D4 manager: AI Governance on the demo morning', async ({ page }, info) => 
     await expect(page.getByRole('heading', { name: section, level: 2 })).toBeVisible()
   await expect(page.getByText('next_step.v6')).toBeVisible()
   await expect(page.getByRole('table', { name: 'Eval history (latest scores per gate)' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Latest exam' })).toContainText(/^Latest exam, \d+ \w+: all 3 safety gates met/)
   await checkScreen(page, info, 'D4-manager-governance', 'demo-day')
 })
 
@@ -75,6 +84,7 @@ test('D5 manager: high-risk tomorrow on the demo morning', async ({ page }, info
   await openPage(page, 'No-show list')
   await expect(page.getByRole('heading', { name: 'High-risk tomorrow', level: 1 })).toBeVisible()
   await expect(page.getByText(/appointments booked; \d+ high risk\./)).toBeVisible()
+  await expect(page.getByText(/^Contacted so far: 0 of \d+ high-risk patients\.$/)).toBeVisible()
   await checkScreen(page, info, 'D5-manager-noshow', 'demo-day')
 })
 
@@ -83,12 +93,14 @@ test('D6 manager: learning panel and review queue on the demo morning', async ({
   await openPage(page, 'Learning')
   await expect(page.getByRole('heading', { name: 'Learning', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: /^Review queue \(\d+\)$/ })).toBeVisible()
+  await expect(page.getByText(/^\d+ cases? waiting for review, (oldest \d+ days|the oldest from today)\.$/)).toBeVisible()
+  await expect(page.getByText(/^Staff moved \d+ patients? because: “/).first()).toBeVisible()
   await checkScreen(page, info, 'D6-manager-learning', 'demo-day')
 })
 
 test('D7 manager: eval report and no-show model card', async ({ page }, info) => {
   await signIn(page, 'Manager')
-  await page.getByRole('link', { name: 'Latest eval report' }).click()
+  await page.getByRole('link', { name: 'See full report' }).first().click()
   await expect(page.getByRole('heading', { name: 'Latest eval report', level: 1 })).toBeVisible()
   await expect(page.getByText(/real-[0-9a-f]{7}/).first()).toBeVisible()
   await checkScreen(page, info, 'D7-manager-eval-report', 'demo-day')

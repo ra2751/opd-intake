@@ -30,3 +30,10 @@ export function dateTimeIST(iso: string | null): string {
     minute: '2-digit',
   }).format(new Date(iso))
 }
+
+/** A calendar date (YYYY-MM-DD) as a short "4 Dec", for one-line verdicts. */
+export function dayMonth(day: string): string {
+  return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }).format(
+    new Date(`${day}T12:00:00+05:30`),
+  )
+}

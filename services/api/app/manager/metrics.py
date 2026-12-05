@@ -21,8 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.agent.runtime import NEXT_STEP_PROMPT
 from app.config import configured_models
 from app.evals.waivers import load_waivers
-from app.manager import reports
+from app.manager import insights, reports
 from app.manager.settings import get_settings
+from app.ml.store import scorer_status
 from app.questions.bank import load_bank
 from app.safety.rules import UNSURE_SIGN_ID, load_rules
 from app.staff.console import day_bounds, ist_today
@@ -164,6 +165,9 @@ async def kpis(conn: AsyncConnection, days: int = 7, today: date | None = None) 
     )  # fmt: skip
 
     latest = _latest_report()
+    override = await override_rate(conn, dates, start, end)
+    details = await insights.kpi_details(conn, start, end)
+    status = insights.trend_status
     return {
         "days": days,
         "from": dates[0].isoformat(),
@@ -171,6 +175,7 @@ async def kpis(conn: AsyncConnection, days: int = 7, today: date | None = None) 
         "wait_minutes": {
             "value": _round(wait["value"], 1), "patients": wait["n"],
             "simulated": wait["simulated"], "trend": wait_trend,
+            "status": status(wait_trend, lower_is_better=True), "detail": details["wait"],
         },
         "consult_minutes": {
             "with_kiosk": _round(consult["value"], 1), "consults": consult["n"],
@@ -178,19 +183,26 @@ async def kpis(conn: AsyncConnection, days: int = 7, today: date | None = None) 
             "baseline_note": baseline["note"] if baseline else None,
             "simulated": consult["simulated"] or bool(baseline and baseline["simulated"]),
             "trend": consult_trend,
+            "status": status(consult_trend, lower_is_better=True),
         },
         "no_show_rate": {
             "value": _round(noshow["value"], 4), "appointments": noshow["n"],
             "simulated": noshow["simulated"], "trend": noshow_trend,
+            "status": status(noshow_trend, lower_is_better=True), "detail": details["no_show"],
         },
         "allocation": {
             "eval_top1": _gate_value(latest, "Routing top-1 accuracy"),
-            "override": await override_rate(conn, dates, start, end),
+            "override": override,
+            "status": status(override["trend"], lower_is_better=True),
+            "detail": details["allocation"],
         },
         "satisfaction": {
             "value": _round(sat["value"], 2), "ratings": sat["n"],
             "simulated": sat["simulated"], "trend": sat_trend,
+            "status": status(sat_trend, lower_is_better=False), "detail": details["satisfaction"],
         },
+        "alerts": await insights.alert_summary(conn, start, end),
+        "noshow_scorer": await scorer_status(conn),
     }  # fmt: skip
 
 
@@ -319,10 +331,13 @@ async def governance(
     primary, fallback = configured_models()
     prompt_name, prompt_version = NEXT_STEP_PROMPT
     day_today = today or ist_today()
+    waivers = load_waivers()
     return {
         "days": days,
         "from": dates[0].isoformat(),
         "to": dates[-1].isoformat(),
+        "verdict": insights.exam_verdict(latest, waivers, day_today),
+        "noshow_scorer": await scorer_status(conn),
         "cost": await _cost(conn, dates, start, end, refs.get("opd_fee_inr")),
         "quality": {
             "eval_history": [r.summary() for r in history[:EVAL_HISTORY]],
@@ -368,7 +383,7 @@ async def governance(
                     "owner": w.owner,
                     "expires": w.expires.isoformat(),
                 }
-                for w in load_waivers()
+                for w in waivers
                 if w.active(day_today)
             ],
         },  # fmt: skip

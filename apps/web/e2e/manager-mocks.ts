@@ -11,11 +11,25 @@ const GATES = [
   { label: 'Cost per session p95 (Rs)', value: 0.126, gate: '≤ 0.50', result: 'passed', waiver: null },
 ]
 
+const SCORER = {
+  method: 'rules',
+  version: 'rules-v1',
+  message: 'Model failed its release gate – simple rules in use',
+  latest_model: { version: 'noshow-lr-20261203-fc0bdbf3', passed_gate: false, trained_at: '2026-12-03T10:00:00+05:30' },
+}
+
 export const KPIS = {
   days: 7,
   from: DAYS[0],
   to: DAYS[6],
-  wait_minutes: { value: 33.2, patients: 50, simulated: true, trend: trend([35.6, 38.6, 30, 27.3, 34.1, 35, 24.5]) },
+  wait_minutes: {
+    value: 33.2,
+    patients: 50,
+    simulated: true,
+    trend: trend([35.6, 38.6, 30, 27.3, 34.1, 35, 24.5]),
+    status: 'improving',
+    detail: { over: 19, of: 50, minutes: 30 },
+  },
   consult_minutes: {
     with_kiosk: 8.3,
     consults: 50,
@@ -23,13 +37,32 @@ export const KPIS = {
     baseline_note: 'Doctor minutes per consult before the kiosk: a demo assumption, not measured',
     simulated: true,
     trend: trend([7.1, 9.4, 8.8, 8.1, 8.3, 7.9, 7.7]),
+    status: 'stable',
   },
-  no_show_rate: { value: 0.1228, appointments: 57, simulated: true, trend: trend([0.3, 0, 0.14, 0.22, 0, null, 0.25]) },
+  no_show_rate: {
+    value: 0.1228,
+    appointments: 57,
+    simulated: true,
+    trend: trend([0.3, 0, 0.14, 0.22, 0, null, 0.25]),
+    status: 'attention',
+    detail: { missed: 7, of: 57 },
+  },
   allocation: {
     eval_top1: { ...GATES[0], report: '2026-12-04-1511-real-9a4f745b1874.md', date: '2026-12-04 15:11', git_sha: '9a4f745b1874' },
     override: { value: 0.1389, decided: 72, simulated: true, trend: trend([0, 0.18, 0.3, 0.1, 0.08, 0.22, 0.1]) },
+    status: 'stable',
+    detail: { moved: 3, of: 20 },
   },
-  satisfaction: { value: 4.26, ratings: 23, simulated: true, trend: trend([4.3, 4.8, 3.7, 4.7, 4.5, 4, 3.7]) },
+  satisfaction: {
+    value: 4.26,
+    ratings: 23,
+    simulated: true,
+    trend: trend([4.3, 4.8, 3.7, 4.7, 4.5, 4, 3.7]),
+    status: null,
+    detail: { good: 19, of: 23, score: 4 },
+  },
+  alerts: { open_now: 2, open_simulated: true, avg_ack_minutes: 2.6, acknowledged: 5, simulated: true },
+  noshow_scorer: SCORER,
 }
 
 const RUN = (name: string, date: string, sha: string, passed: boolean) => ({ name, date, git_sha: sha, passed, gates: GATES })
@@ -38,6 +71,21 @@ export const GOVERNANCE = {
   days: 7,
   from: DAYS[0],
   to: DAYS[6],
+  verdict: {
+    available: true,
+    report: '2026-12-04-1511-real-9a4f745b1874.md',
+    date: '2026-12-04',
+    passed: true,
+    safety_total: 3,
+    safety_met: 3,
+    safety_failed: [],
+    other_total: 9,
+    other_met: 5,
+    waived: 4,
+    waived_until: '2026-12-31',
+    failed: [],
+  },
+  noshow_scorer: SCORER,
   cost: {
     sessions: 79,
     p50_inr: 0.1312,
@@ -109,6 +157,7 @@ export const HIGH_RISK = {
       reasons: ['missed 2 earlier appointments', 'booked 21 days ahead', 'lives far from the hospital'],
       reminder_sent: false,
       suggestion: 'Send a reminder (SMS or call) today.',
+      contacted: null,
     },
     {
       appointment_id: 'h2',
@@ -122,8 +171,10 @@ export const HIGH_RISK = {
       reasons: ['missed 1 earlier appointment', 'no reminder sent'],
       reminder_sent: true,
       suggestion: 'Reminder already sent: call the patient to confirm the visit.',
+      contacted: { at: '2026-12-04T16:20:00+05:30', by: 'frontdesk@demo-hospital.test' },
     },
   ],
+  contacted: 1,
   scorer: { method: 'rules', version: 'rules-v1', message: 'Model failed its release gate – simple rules in use' },
 }
 
@@ -138,6 +189,8 @@ export const LEARNING_PANEL = {
     { reason: 'known heart patient; cardiology asked to see', count: 2 },
   ],
   queue_pending_total: 9,
+  queue_oldest_days: 3,
+  queue_simulated: true,
   queue_pending_by_reason: [
     { code: 'staff_override', text: 'Staff changed the suggested clinic', count: 6 },
     { code: 'doctor_thumbs_down', text: 'Doctor gave a thumbs-down', count: 1 },
@@ -208,4 +261,14 @@ export const EVAL_REPORT = {
 export const MODEL_CARD = {
   name: 'model_card_noshow.md',
   markdown: '# Model card: no-show risk\n\nUsed only to add reminders, never to deny or move care.\n',
+}
+
+/** The high-risk list with the "Done" ticks the test has made (appointment id -> done). */
+export function highRisk(ticks: Map<string, boolean>) {
+  const items = HIGH_RISK.high_risk.map((i) =>
+    ticks.has(i.appointment_id)
+      ? { ...i, contacted: ticks.get(i.appointment_id) ? { at: '2026-12-04T17:05:00+05:30', by: 'manager' } : null }
+      : i,
+  )
+  return { ...HIGH_RISK, high_risk: items, contacted: items.filter((i) => i.contacted).length }
 }

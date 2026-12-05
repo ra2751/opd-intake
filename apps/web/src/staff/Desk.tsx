@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { TriangleAlert } from 'lucide-react'
+import { Clock, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -130,6 +130,20 @@ function Elapsed({ since, running }: { since: string; running: boolean }) {
   return <span>{minutes < 1 ? t('desk.justNow') : t('desk.minutesAgo', { count: minutes })}</span>
 }
 
+/** How long the oldest open alert has been open, in whole minutes (updates every 15 s). */
+function OldestAlert({ alerts }: { alerts: Alert[] }) {
+  const { t } = useTranslation()
+  const now = useNow(15_000)
+  const oldest = Math.min(...alerts.map((a) => new Date(a.alerted_at).getTime()))
+  const minutes = Math.max(0, Math.floor((now - oldest) / 60_000))
+  return (
+    <p className="flex items-center gap-2 rounded-kiosk border-2 border-danger bg-danger-soft px-3 py-1 text-body font-bold text-danger">
+      <Clock aria-hidden className="size-5 shrink-0" />
+      {t('desk.oldestAlert', { minutes })}
+    </p>
+  )
+}
+
 function Alerts({
   alerts,
   busy,
@@ -144,9 +158,12 @@ function Alerts({
   const { t } = useTranslation()
   return (
     <section aria-labelledby="alerts-title">
-      <h2 id="alerts-title" className="mb-3 text-lead font-bold">
-        {t('desk.alertsTitle')} ({alerts.length})
-      </h2>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+        <h2 id="alerts-title" className="text-lead font-bold">
+          {t('desk.alertsTitle')} ({alerts.length})
+        </h2>
+        {alerts.length ? <OldestAlert alerts={alerts} /> : null}
+      </div>
       {alerts.length === 0 ? (
         <p className="text-body text-ink-muted">{t('desk.noAlerts')}</p>
       ) : (

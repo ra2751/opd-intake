@@ -356,3 +356,25 @@ test('W8 manager views each dashboard after the walkthroughs', async ({ page }, 
   await expect(page.getByRole('heading', { name: /^Review queue \(\d+\)$/ })).toBeVisible()
   await checkScreen(page, info, 'W8d-learning', 'walkthroughs-staff')
 })
+
+test('W9 manager ticks "Done" on the no-show list; the count goes up and comes back down', async ({ page, request }, info) => {
+  await signIn(page, 'Manager')
+  await openPage(page, 'No-show list')
+  const count = page.getByText(/^Contacted so far: \d+ of \d+ high-risk patients\.$/)
+  await expect(count).toBeVisible()
+  const before = Number((await count.textContent())!.match(/(\d+) of/)![1])
+  const first = page.getByRole('checkbox', { name: /^Done: .* was contacted$/ }).first()
+  const name = (await first.getAttribute('aria-label'))!
+  await first.check()
+  await expect(page.getByText(new RegExp(`^Contacted so far: ${before + 1} of`))).toBeVisible()
+  await checkScreen(page, info, 'W9a-noshow-done', 'walkthroughs-staff')
+  const list = (await (
+    await request.get(`${API}/api/manager/noshow/high-risk`, { headers: await bearer(request, 'manager') })
+  ).json()) as { contacted: number; high_risk: { patient_name: string; contacted: { by: string } | null }[] }
+  expect(list.contacted).toBe(before + 1)
+  const ticked = list.high_risk.find((i) => name === `Done: ${i.patient_name} was contacted`)!
+  expect(ticked.contacted).not.toBeNull()
+  await page.getByRole('checkbox', { name }).uncheck() // a mistake can be undone (also audited)
+  await expect(page.getByText(new RegExp(`^Contacted so far: ${before} of`))).toBeVisible()
+  evidence(info, 'no-show done tick', { patient: ticked.patient_name, by: ticked.contacted!.by, after_undo: before })
+})

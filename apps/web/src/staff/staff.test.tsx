@@ -9,6 +9,7 @@ import { initialState, reducer } from '@/kiosk/state'
 
 import type { SignIn } from './api'
 import { AuthProvider, useAuth } from './auth'
+import { StatusWord } from './board'
 import { canOpen, homeFor, pageAt, pagesFor, type Role } from './guard'
 import { navigate } from './router'
 import { StaffApp } from './StaffApp'
@@ -152,5 +153,23 @@ describe('kiosk follow-up (T12)', () => {
     fireEvent.change(screen.getByLabelText(en.complaint.orTell), { target: { value: 'Now my chest hurts' } })
     fireEvent.click(screen.getByRole('button', { name: en.app.continue }))
     expect(onSubmit).toHaveBeenCalledWith({ body_area: 'general', text: 'Now my chest hurts' })
+  })
+})
+
+describe('KPI status word (T12 step 2c)', () => {
+  it.each([
+    ['improving', en.board.status.improving],
+    ['stable', en.board.status.stable],
+    ['attention', en.board.status.attention],
+  ] as const)('%s is shown as a word with an icon, never colour alone', (status, word) => {
+    const { container } = render(<StatusWord status={status} />)
+    expect(screen.getByText(word)).toBeTruthy()
+    expect(container.querySelector('svg[aria-hidden]')).not.toBeNull()
+    expect(container.textContent).toContain(en.board.statusHelp) // how it is worked out, for screen readers
+  })
+
+  it('says when there are too few days for a trend', () => {
+    render(<StatusWord status={null} />)
+    expect(screen.getByText(en.board.status.none)).toBeTruthy()
   })
 })

@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next'
 
-import type { AuditChange, EvalSummary, GateFromReport } from './api'
-import { LoadState, PageLink, Section, SimulatedBadge, StatCard } from './board'
+import { CircleCheck, TriangleAlert } from 'lucide-react'
+
+import type { AuditChange, EvalSummary, ExamVerdict, GateFromReport } from './api'
+import { LoadState, PageLink, ReportLinks, Section, SimulatedBadge, StatCard } from './board'
 import { pct, rupees, useBoard } from './boardData'
-import { dateTimeIST } from './format'
+import { dateTimeIST, dayMonth } from './format'
 import { Badge, PageTitle } from './ui'
 
 /** The AI Governance tab (T12 Part B, Section 5.2): cost, quality, safety, change and
@@ -25,6 +27,7 @@ export function Governance() {
   return (
     <>
       <PageTitle sub={t('board.window', { days: g.days, from: g.from, to: g.to })}>{t('governance.title')}</PageTitle>
+      <Verdict verdict={g.verdict} />
 
       <Section title={t('governance.cost')} aside={<SimulatedBadge show={g.cost.simulated} />}>
         <div className="grid gap-4 md:grid-cols-3">
@@ -55,7 +58,10 @@ export function Governance() {
           <StatCard
             title={t('governance.override')}
             value={g.quality.override.value === null ? null : pct(g.quality.override.value)}
-            help={t('board.of', { count: Math.round((g.quality.override.value ?? 0) * g.quality.override.decided), total: g.quality.override.decided })}
+            help={t('board.of', {
+              count: Math.round((g.quality.override.value ?? 0) * g.quality.override.decided),
+              total: g.quality.override.decided,
+            })}
             simulated={g.quality.override.simulated}
             trend={g.quality.override.trend}
             format={pct}
@@ -63,13 +69,19 @@ export function Governance() {
           <StatCard
             title={t('governance.capHit')}
             value={g.quality.cap_hit.value === null ? null : pct(g.quality.cap_hit.value)}
-            help={t('board.of', { count: g.quality.cap_hit.count, total: g.quality.cap_hit.of })}
+            help={t('board.of', {
+              count: g.quality.cap_hit.count,
+              total: g.quality.cap_hit.of,
+            })}
             simulated={g.quality.cap_hit.simulated}
           />
           <StatCard
             title={t('governance.unsure')}
             value={g.quality.unsure.value === null ? null : pct(g.quality.unsure.value)}
-            help={t('board.of', { count: g.quality.unsure.count, total: g.quality.unsure.of })}
+            help={t('board.of', {
+              count: g.quality.unsure.count,
+              total: g.quality.unsure.of,
+            })}
             simulated={g.quality.unsure.simulated}
           />
         </div>
@@ -143,22 +155,16 @@ export function Governance() {
         <article className="rounded-kiosk border-2 border-line bg-surface p-4">
           <p className="text-body">
             {t('governance.testToday', { count: g.test_traffic.today })} ·{' '}
-            {t('governance.testWindow', { days: g.days, count: g.test_traffic.window })}
+            {t('governance.testWindow', {
+              days: g.days,
+              count: g.test_traffic.window,
+            })}
           </p>
           <p className="text-base text-ink-muted">{t('governance.testTrafficHelp')}</p>
         </article>
       </Section>
 
-      <Section title={t('board.links')}>
-        <ul className="flex flex-wrap gap-4">
-          <li>
-            <PageLink page="evalReport">{t('board.reportLink')}</PageLink>
-          </li>
-          <li>
-            <PageLink page="modelCard">{t('board.modelCardLink')}</PageLink>
-          </li>
-        </ul>
-      </Section>
+      <ReportLinks scorer={g.noshow_scorer} />
     </>
   )
 }
@@ -166,6 +172,54 @@ export function Governance() {
 /** Rates and scores keep 3 decimals (0.810); counts and milliseconds are whole numbers (1858). */
 function gateValue(value: number): string {
   return Math.abs(value) >= 10 ? Math.round(value).toLocaleString('en-IN') : value.toFixed(3)
+}
+
+/** One plain line on the latest eval run ("exam"), from the report file and the active waivers,
+ * with a link to the full report. Safety first; a failed safety gate is named. */
+function Verdict({ verdict }: { verdict: ExamVerdict }) {
+  const { t } = useTranslation()
+  if (!verdict.available) {
+    return <p className="mb-6 text-body text-ink-muted">{t('governance.verdictNone')}</p>
+  }
+  const safe = verdict.safety_failed.length === 0
+  const parts: string[] = [
+    safe
+      ? t('governance.verdictSafetyMet', { count: verdict.safety_total })
+      : t('governance.verdictSafetyFailed', {
+          names: verdict.safety_failed.join(', '),
+        }),
+    t('governance.verdictOther', {
+      met: verdict.other_met,
+      total: verdict.other_total,
+    }),
+  ]
+  if (verdict.waived && verdict.waived_until) {
+    parts.push(
+      t('governance.verdictWaived', {
+        count: verdict.waived,
+        date: dayMonth(verdict.waived_until),
+      }),
+    )
+  }
+  if (verdict.failed.length) parts.push(t('governance.verdictFailed', { names: verdict.failed.join(', ') }))
+  const Icon = safe ? CircleCheck : TriangleAlert
+  return (
+    <section
+      aria-label={t('governance.verdictTitle')}
+      className={
+        'mb-8 flex flex-wrap items-center justify-between gap-3 rounded-kiosk border-2 border-l-8 bg-surface p-4 ' +
+        (safe ? 'border-success' : 'border-danger')
+      }
+    >
+      <p className="flex items-start gap-2 text-body font-semibold">
+        <Icon aria-hidden className={'mt-1 size-6 shrink-0 ' + (safe ? 'text-success' : 'text-danger')} />
+        <span>
+          {t('governance.verdictStart', { date: dayMonth(verdict.date) })} {parts.join('; ')}.
+        </span>
+      </p>
+      <PageLink page="evalReport">{t('board.reportLink')}</PageLink>
+    </section>
+  )
 }
 
 function Item({ term, children }: { term: string; children: React.ReactNode }) {
@@ -181,7 +235,12 @@ function Changed({ change }: { change: AuditChange | null }) {
   const { t } = useTranslation()
   return (
     <span className="text-base text-ink-muted">
-      {change ? t('governance.lastChange', { by: change.by, at: dateTimeIST(change.at) }) : t('governance.neverChanged')}
+      {change
+        ? t('governance.lastChange', {
+            by: change.by,
+            at: dateTimeIST(change.at),
+          })
+        : t('governance.neverChanged')}
     </span>
   )
 }

@@ -1,10 +1,11 @@
+import { CircleCheck, CircleMinus, TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ErrorBanner } from '@/kiosk/Shell'
 import { cn } from '@/lib/utils'
 
-import type { TrendPoint } from './api'
+import type { ScorerStatus, TrendPoint, TrendStatus } from './api'
 import { PAGES } from './guard'
 import { navigate } from './router'
 import { Badge } from './ui'
@@ -42,11 +43,48 @@ export function Section({ title, children, aside }: { title: string; children: R
   )
 }
 
-/** One KPI: a heading, the big value, a plain-English line, and an optional small trend. */
+/** Improving, Stable or Needs attention: always the word with an icon, never colour alone. */
+export function StatusWord({ status }: { status: TrendStatus }) {
+  const { t } = useTranslation()
+  const look = {
+    improving: {
+      Icon: CircleCheck,
+      className: 'border-success/40 bg-success-soft text-success',
+    },
+    stable: {
+      Icon: CircleMinus,
+      className: 'border-line-strong bg-canvas text-ink',
+    },
+    attention: {
+      Icon: TriangleAlert,
+      className: 'border-notice-ink/50 bg-notice-soft text-notice-ink',
+    },
+  } as const
+  if (status === null) return <span className="text-base text-ink-muted">{t('board.status.none')}</span>
+  const { Icon, className } = look[status]
+  return (
+    <span
+      title={t('board.statusHelp')}
+      className={cn(
+        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-base font-semibold',
+        className,
+      )}
+    >
+      <Icon aria-hidden className="size-4 shrink-0" />
+      {t(`board.status.${status}`)}
+      <span className="sr-only"> – {t('board.statusHelp')}</span>
+    </span>
+  )
+}
+
+/** One KPI: a heading, the big value with its status word, a plain-English line, the "so what"
+ * line, and an optional small trend. */
 export function StatCard({
   title,
   value,
   help,
+  status,
+  soWhat,
   simulated = false,
   trend,
   format,
@@ -55,6 +93,8 @@ export function StatCard({
   title: string
   value: string | null
   help?: string
+  status?: TrendStatus
+  soWhat?: string
   simulated?: boolean
   trend?: TrendPoint[]
   format?: (value: number) => string
@@ -67,8 +107,12 @@ export function StatCard({
         <h3 className="text-body font-semibold">{title}</h3>
         <SimulatedBadge show={simulated} />
       </div>
-      <p className="text-title font-bold">{value ?? t('board.noData')}</p>
+      <p className="flex flex-wrap items-center gap-3">
+        <span className="text-title font-bold">{value ?? t('board.noData')}</span>
+        {status !== undefined && value !== null ? <StatusWord status={status} /> : null}
+      </p>
       {help ? <p className="text-base text-ink-muted">{help}</p> : null}
+      {soWhat ? <p className="text-base font-semibold text-ink">{soWhat}</p> : null}
       {children}
       {trend && format ? <Trend name={title} points={trend} format={format} /> : null}
     </article>
@@ -152,5 +196,35 @@ export function PageLink({ page, children }: { page: keyof typeof PAGES; childre
     >
       {children}
     </a>
+  )
+}
+
+/** The two report links (latest eval report, no-show model card), with a three-line plain
+ * summary of the model card: what it does, its status (the real scorer state) and its limit. */
+export function ReportLinks({ scorer }: { scorer: ScorerStatus }) {
+  const { t } = useTranslation()
+  const status =
+    scorer.method === 'model'
+      ? t('board.modelCard.model', { version: scorer.version })
+      : scorer.latest_model
+        ? t('board.modelCard.failed')
+        : t('board.modelCard.none')
+  return (
+    <Section title={t('board.links')}>
+      <ul className="grid gap-4 md:grid-cols-2">
+        <li className="rounded-kiosk border-2 border-line bg-surface p-4">
+          <p className="px-2 text-body font-semibold">{t('reports.evalTitle')}</p>
+          <PageLink page="evalReport">{t('board.reportLink')}</PageLink>
+        </li>
+        <li className="rounded-kiosk border-2 border-line bg-surface p-4">
+          <PageLink page="modelCard">{t('board.modelCardLink')}</PageLink>
+          <ul className="mt-2 flex flex-col gap-1 px-2 text-base" aria-label={t('board.modelCardLink')}>
+            <li>{t('board.modelCard.what')}</li>
+            <li className="font-semibold">{status}</li>
+            <li>{t('board.modelCard.limit')}</li>
+          </ul>
+        </li>
+      </ul>
+    </Section>
   )
 }

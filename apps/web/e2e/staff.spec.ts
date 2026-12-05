@@ -4,11 +4,11 @@ import { checkScreen } from './helpers'
 import {
   EVAL_REPORT,
   GOVERNANCE,
-  HIGH_RISK,
   KPIS,
   LEARNING_PANEL,
   MODEL_CARD,
   adminSettings,
+  highRisk,
   learningQueue,
 } from './manager-mocks'
 
@@ -270,7 +270,14 @@ async function mockStaffApi(page: Page, opts: { demo?: boolean; next?: object } 
   await page.route('**/api/staff/feedback', (r) => json(r, (record(r), { id: 1, score: 4 }), 201))
   await page.route('**/api/manager/kpis', (r) => json(r, KPIS))
   await page.route('**/api/governance/metrics', (r) => json(r, GOVERNANCE))
-  await page.route('**/api/manager/noshow/high-risk', (r) => json(r, HIGH_RISK))
+  const ticks = new Map<string, boolean>()
+  await page.route('**/api/manager/noshow/high-risk', (r) => json(r, highRisk(ticks)))
+  await page.route('**/api/manager/noshow/*/contacted', (r) => {
+    const path = record(r)
+    const id = path.split('/')[4]
+    ticks.set(id, (r.request().postDataJSON() as { done: boolean }).done)
+    return json(r, { appointment_id: id, contacted: ticks.get(id) ? { at: '2026-12-04T17:05:00+05:30', by: 'manager' } : null })
+  })
   await page.route('**/api/manager/learning', (r) => json(r, LEARNING_PANEL))
   const reviewed = new Set<string>()
   await page.route('**/api/learning/queue?*', (r) => json(r, learningQueue(reviewed)))
@@ -347,6 +354,7 @@ test('S04-S07 front desk: alerts, live queue, change clinic, false alarm, undo n
   await expect(page).toHaveURL(/\/staff\/desk$/)
   await expect(page.getByRole('heading', { name: 'Front desk', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Alerts (3)' })).toBeVisible()
+  await expect(page.getByText('Oldest open alert: 25 min')).toBeVisible() // the 25-minute urgent alert
   await expect(page.getByRole('heading', { name: "Today's patients (6)" })).toBeVisible()
   await expect(page.getByText('Chest pain or pressure').first()).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Below 70%', exact: true })).toBeVisible()
@@ -618,7 +626,36 @@ test('S17 manager dashboard: five KPI cards with trends, simulated values labell
   await expect(page.getByText('Simulated', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Before the kiosk', { exact: true })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Average wait by day' })).toBeAttached() // for screen readers
+  // Status word beside each number (word + icon, never colour alone) and a "so what" line.
+  const card = (name: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, level: 3 }) })
+  await expect(card('Average wait')).toContainText('Improving')
+  await expect(card('Doctor minutes per consult')).toContainText('Stable')
+  await expect(card('No-show rate')).toContainText('Needs attention')
+  await expect(card('Staff satisfaction')).toContainText('Too few days for a trend')
+  await expect(card('Average wait')).toContainText('Waited more than 30 min: 19 of 50 patients.')
+  await expect(card('Doctor minutes per consult')).toContainText('Consults are 3.7 min shorter than before the kiosk.')
+  await expect(card('No-show rate')).toContainText('Missed: 7 of 57 kiosk appointments.')
+  await expect(card('Correct allocation')).toContainText('Moved to another clinic by staff: 3 of the last 20 patients.')
+  await expect(card('Staff satisfaction')).toContainText('Rated 4 or 5: 19 of 23 ratings.')
+  // The no-show model card summary comes from the real scorer state.
+  const modelCard = page.getByRole('list', { name: 'No-show model card' })
+  await expect(modelCard).toContainText('Status: simple rules in use; the model failed its release gate.')
+  await expect(modelCard).toContainText('Limit: a reminder tool only, never used to deny or move care.')
   await checkScreen(page, info, 'S17-manager-dashboard', 'staff')
+})
+
+test('S17b dashboard alert numbers link to the front desk', async ({ page }, info) => {
+  await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  const alerts = page.getByRole('region', { name: 'Safety alerts' })
+  await expect(alerts.getByRole('link', { name: /Alerts open now\s*2/ })).toBeVisible()
+  await expect(alerts.getByRole('link', { name: /Average time to acknowledge\s*2\.6 min/ })).toContainText(
+    'Last 7 days, 5 alerts acknowledged.',
+  )
+  await checkScreen(page, info, 'S17b-manager-dashboard-alerts', 'staff')
+  await alerts.getByRole('link', { name: /Alerts open now/ }).click()
+  await expect(page).toHaveURL(/\/staff\/desk$/)
+  await expect(page.getByRole('heading', { name: 'Front desk', level: 1 })).toBeVisible()
 })
 
 test('S18 AI Governance: cost, quality, safety, change and test traffic', async ({ page }, info) => {
@@ -626,6 +663,11 @@ test('S18 AI Governance: cost, quality, safety, change and test traffic', async 
   await demoSignIn(page, 'Manager')
   await openPage(page, 'AI Governance')
   await expect(page.getByRole('heading', { name: 'AI Governance', level: 1 })).toBeVisible()
+  const verdict = page.getByRole('region', { name: 'Latest exam' })
+  await expect(verdict).toContainText(
+    'Latest exam, 4 Dec: all 3 safety gates met; 5 of 9 other gates met; 4 waived until 31 Dec.',
+  )
+  await expect(verdict.getByRole('link', { name: 'See full report' })).toBeVisible()
   for (const section of ['Cost', 'Quality', 'Safety', 'Change and accountability', 'Test traffic'])
     await expect(page.getByRole('heading', { name: section, level: 2 })).toBeVisible()
   await expect(page.getByText('next_step.v6')).toBeVisible()
@@ -636,15 +678,49 @@ test('S18 AI Governance: cost, quality, safety, change and test traffic', async 
   await checkScreen(page, info, 'S18-manager-governance', 'staff')
 })
 
+test('S18b a failed safety gate is named in the verdict', async ({ page }, info) => {
+  await mockStaffApi(page)
+  const failed = {
+    ...GOVERNANCE,
+    verdict: { ...GOVERNANCE.verdict, safety_met: 2, safety_failed: ['Red-flag recall'], failed: ['Same top-1 over 3 runs'] },
+  }
+  await page.route('**/api/governance/metrics', (route) => route.fulfill({ json: failed }))
+  await demoSignIn(page, 'Manager')
+  await openPage(page, 'AI Governance')
+  await expect(page.getByRole('region', { name: 'Latest exam' })).toContainText(
+    'safety gate not met: Red-flag recall; 5 of 9 other gates met; 4 waived until 31 Dec; not met: Same top-1 over 3 runs.',
+  )
+  await checkScreen(page, info, 'S18b-manager-governance-failed-verdict', 'staff')
+})
+
 test('S19 no-show list: reasons, action, and "simple rules in use"', async ({ page }, info) => {
   await mockStaffApi(page)
   await demoSignIn(page, 'Manager')
   await openPage(page, 'No-show list')
   await expect(page.getByRole('heading', { name: 'High-risk tomorrow', level: 1 })).toBeVisible()
   await expect(page.getByText('Model failed its release gate – simple rules in use')).toBeVisible()
-  await expect(page.getByRole('cell', { name: 'Kiran Bose' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'Kiran Bose', exact: true })).toBeVisible()
   await expect(page.getByText('Send a reminder (SMS or call) today.')).toBeVisible()
+  await expect(page.getByText('Contacted so far: 1 of 2 high-risk patients.')).toBeVisible()
   await checkScreen(page, info, 'S19-manager-noshow', 'staff')
+})
+
+test('S19b no-show list: the "Done" tick counts contacted patients and can be undone', async ({ page }, info) => {
+  const sent = await mockStaffApi(page)
+  await demoSignIn(page, 'Manager')
+  await openPage(page, 'No-show list')
+  const kiran = page.getByRole('checkbox', { name: 'Done: Kiran Bose was contacted' })
+  const farhan = page.getByRole('checkbox', { name: 'Done: Farhan Ali was contacted' })
+  await expect(kiran).not.toBeChecked()
+  await expect(farhan).toBeChecked()
+  await kiran.check()
+  await expect(page.getByText('Contacted so far: 2 of 2 high-risk patients.')).toBeVisible()
+  await expect(kiran).toBeChecked()
+  await checkScreen(page, info, 'S19b-manager-noshow-done', 'staff')
+  await farhan.uncheck()
+  await expect(page.getByText('Contacted so far: 1 of 2 high-risk patients.')).toBeVisible()
+  expect(sent['/api/manager/noshow/h1/contacted']).toEqual([{ done: true }])
+  expect(sent['/api/manager/noshow/h2/contacted']).toEqual([{ done: false }])
 })
 
 test('S20 learning: panel, high priority first, reviewer marks the correct clinic', async ({ page }, info) => {
@@ -653,6 +729,14 @@ test('S20 learning: panel, high priority first, reviewer marks the correct clini
   await openPage(page, 'Learning')
   await expect(page.getByRole('heading', { name: 'Learning', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Review queue (2)' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'waiting' })).toHaveText(
+    '9 cases waiting for review, oldest 3 days.',
+  )
+  const top = page.getByRole('region', { name: 'Why staff moved patients (top 3)' }).getByRole('listitem')
+  await expect(top).toHaveText([
+    'Staff moved 3 patients because: “Numbness on both sides; nerve clinic first”.',
+    'Staff moved 2 patients because: “Known heart patient; cardiology asked to see”.',
+  ])
   const first = page.getByRole('listitem').filter({ hasText: 'High priority' }).first()
   await expect(first).toContainText('Fever and body ache for three days')
   await checkScreen(page, info, 'S20-manager-learning', 'staff')
@@ -672,7 +756,7 @@ test('S20 learning: panel, high priority first, reviewer marks the correct clini
 test('S21 report links: latest eval report and the no-show model card', async ({ page }, info) => {
   await mockStaffApi(page)
   await demoSignIn(page, 'Manager')
-  await page.getByRole('link', { name: 'Latest eval report' }).click()
+  await page.getByRole('link', { name: 'See full report' }).click()
   await expect(page.getByRole('heading', { name: 'Latest eval report', level: 1 })).toBeVisible()
   await expect(page.getByText('Result: PASS', { exact: false })).toBeVisible()
   await checkScreen(page, info, 'S21-manager-eval-report', 'staff')

@@ -1,7 +1,13 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Square, SquareCheck } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorBanner } from '@/kiosk/Shell'
+
+import { useAuth } from './auth'
 import { LoadState } from './board'
-import { useBoard } from './boardData'
+import { errorText, useBoard } from './boardData'
 import { dateIST, timeIST } from './format'
 import { Badge, PageTitle } from './ui'
 
@@ -10,8 +16,25 @@ import { Badge, PageTitle } from './ui'
  * failed its release gate, the simple rules are used and the page says so. */
 export function NoShow() {
   const { t } = useTranslation()
+  const { api, guard } = useAuth()
+  const queryClient = useQueryClient()
   const list = useBoard('noshow', (api) => api.highRisk())
   const d = list.data
+  // The "Done" tick: the patient was contacted. Audited by the API; never changes the
+  // appointment or its risk score.
+  // `shown` holds a tick the moment it is made, until the reloaded list carries the saved state.
+  const [shown, setShown] = useState<Record<string, boolean>>({})
+  const tick = useMutation({
+    mutationFn: ({ id, done }: { id: string; done: boolean }) => guard(() => api!.contacted(id, done)),
+    onSettled: async (_data, _error, { id }) => {
+      await queryClient.invalidateQueries({ queryKey: ['board'] })
+      setShown((now) => {
+        const rest = { ...now }
+        delete rest[id]
+        return rest
+      })
+    },
+  })
   return (
     <>
       <PageTitle sub={d ? t('noshow.intro', { date: dateIST(d.date) }) : undefined}>{t('noshow.title')}</PageTitle>
@@ -32,7 +55,13 @@ export function NoShow() {
             {t('noshow.booked', { count: d.booked, high: d.high_risk.length })}{' '}
             {d.unscored > 0 ? t('noshow.unscored', { count: d.unscored }) : null}
           </p>
-          <p className="mb-4 text-base text-ink-muted">{d.note}</p>
+          <p className="mb-1 text-base text-ink-muted">{d.note}</p>
+          {d.high_risk.length ? (
+            <p className="mb-4 text-body font-semibold" role="status">
+              {t('noshow.contactedCount', { done: d.contacted, total: d.high_risk.length })}
+            </p>
+          ) : null}
+          {tick.error ? <ErrorBanner message={errorText(tick.error, t('error.generic'))} /> : null}
           {d.high_risk.length === 0 ? (
             <p className="text-body">{t('noshow.empty')}</p>
           ) : (
@@ -47,6 +76,7 @@ export function NoShow() {
                     <th scope="col" className="p-3">{t('noshow.risk')}</th>
                     <th scope="col" className="p-3">{t('noshow.reasons')}</th>
                     <th scope="col" className="p-3">{t('noshow.action')}</th>
+                    <th scope="col" className="p-3">{t('noshow.done')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -67,6 +97,22 @@ export function NoShow() {
                         </ul>
                       </td>
                       <td className="p-3">{a.suggestion}</td>
+                      <td className="p-3">
+                        <DoneTick
+                          label={t('noshow.doneLabel', { patient: a.patient_name })}
+                          text={t('noshow.done')}
+                          checked={shown[a.appointment_id] ?? a.contacted !== null}
+                          onChange={(done) => {
+                            setShown((now) => ({ ...now, [a.appointment_id]: done }))
+                            tick.mutate({ id: a.appointment_id, done })
+                          }}
+                        />
+                        {a.contacted ? (
+                          <span className="block text-sm text-ink-muted">
+                            {t('noshow.contactedBy', { by: a.contacted.by, time: timeIST(a.contacted.at) })}
+                          </span>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -76,5 +122,36 @@ export function NoShow() {
         </>
       )}
     </>
+  )
+}
+
+/** A 48 px tick box (the staff touch-target rule), always with the word "Done", never an icon alone. */
+function DoneTick({
+  label,
+  text,
+  checked,
+  onChange,
+}: {
+  label: string
+  text: string
+  checked: boolean
+  onChange: (done: boolean) => void
+}) {
+  const Icon = checked ? SquareCheck : Square
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={
+        'inline-flex min-h-12 min-w-12 items-center gap-2 rounded-kiosk border-2 px-3 text-base font-semibold ' +
+        (checked ? 'border-success bg-success-soft text-success' : 'border-line-strong bg-surface text-ink')
+      }
+    >
+      <Icon aria-hidden className="size-6 shrink-0" />
+      {text}
+    </button>
   )
 }
