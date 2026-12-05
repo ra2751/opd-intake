@@ -9,7 +9,7 @@ import { ErrorBanner } from '@/kiosk/Shell'
 import type { AuditChange } from './api'
 import { useAuth } from './auth'
 import { LoadState, Section } from './board'
-import { errorText, useBoard } from './boardData'
+import { errorText, useBoard, useWho } from './boardData'
 import { dateTimeIST } from './format'
 import { Badge, Notice, PageTitle, ReasonField } from './ui'
 
@@ -105,9 +105,10 @@ export function Settings() {
 
 function LastChange({ change }: { change: AuditChange | null }) {
   const { t } = useTranslation()
+  const who = useWho()
   return (
     <p className="text-base text-ink-muted">
-      {change ? t('settings.lastChange', { by: change.by, at: dateTimeIST(change.at) }) : t('settings.neverChanged')}
+      {change ? t('settings.lastChange', { by: who(change), at: dateTimeIST(change.at) }) : t('settings.neverChanged')}
     </p>
   )
 }

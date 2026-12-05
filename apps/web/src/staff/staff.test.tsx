@@ -10,7 +10,7 @@ import { initialState, reducer } from '@/kiosk/state'
 import type { SignIn } from './api'
 import { AuthProvider, useAuth } from './auth'
 import { StatusWord } from './board'
-import { canOpen, homeFor, pageAt, pagesFor, type Role } from './guard'
+import { canOpen, homeFor, MENUS, pageAt, pagesFor, type Role } from './guard'
 import { navigate } from './router'
 import { StaffApp } from './StaffApp'
 
@@ -33,8 +33,11 @@ describe('route guard', () => {
     const managerMenu = ['dashboard', 'governance', 'noshow', 'learning', 'desk']
     expect(pagesFor('manager')).toEqual(managerMenu)
     expect(pagesFor('admin')).toEqual([...managerMenu, 'settings'])
-    expect(pagesFor('front_desk')).toEqual(['desk'])
+    expect(pagesFor('front_desk')).toEqual(['desk', 'noshow'])
+    expect(canOpen('front_desk', 'noshow')).toBe(true) // the desk makes the reminder calls
     expect(pagesFor('doctor')).toEqual(['doctor'])
+    for (const [role, pages] of Object.entries(MENUS) as [Role, string[]][])
+      expect(pagesFor(role)).toEqual(pages) // nothing in a menu that the role cannot open
   })
 
   it('manager and admin land on the dashboard; front desk and doctor on their own page', () => {
@@ -92,7 +95,7 @@ describe('staff pages in the browser', () => {
   it.each([
     ['manager', '/staff/dashboard', ['Dashboard', 'AI Governance', 'No-show list', 'Learning', 'Front desk']],
     ['admin', '/staff/dashboard', ['Dashboard', 'AI Governance', 'No-show list', 'Learning', 'Front desk', 'Settings']],
-    ['front_desk', '/staff/desk', ['Front desk']],
+    ['front_desk', '/staff/desk', ['Front desk', 'No-show list']],
     ['doctor', '/staff/doctor', ['Doctor']],
   ] as const)('%s lands on %s after sign-in with only its menu', async (role, path, menu) => {
     act(() => navigate('/staff/login', true))

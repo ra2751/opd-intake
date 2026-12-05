@@ -293,14 +293,14 @@ async function mockStaffApi(page: Page, opts: { demo?: boolean; next?: object } 
   await page.route('**/api/admin/kill-switch', (r) => {
     record(r)
     const body = r.request().postDataJSON() as { on: boolean; reason: string }
-    admin.killChange = { at: new Date().toISOString(), by: 'admin', role: 'admin', before: { kill_switch: admin.kill }, after: body }
+    admin.killChange = { at: new Date().toISOString(), by: 'a1b2c3d4-uuid', by_email: EMAIL.admin, seed: false, role: 'admin', before: { kill_switch: admin.kill }, after: body }
     admin.kill = body.on
     return json(r, adminSettings(admin))
   })
   await page.route('**/api/admin/model', (r) => {
     record(r)
     const body = r.request().postDataJSON() as { model: string; reason: string }
-    admin.modelChange = { at: new Date().toISOString(), by: 'admin', role: 'admin', before: { active_model: admin.first }, after: body }
+    admin.modelChange = { at: new Date().toISOString(), by: 'a1b2c3d4-uuid', by_email: EMAIL.admin, seed: false, role: 'admin', before: { active_model: admin.first }, after: body }
     admin.first = body.model
     return json(r, adminSettings(admin))
   })
@@ -592,7 +592,7 @@ test('S15 manager and admin land on the dashboard with their own menu; neither s
 test('S15b front desk and doctor menus have only their own page', async ({ page }) => {
   await mockStaffApi(page)
   for (const [label, menu, heading] of [
-    ['Front desk', ['Front desk'], 'Front desk'],
+    ['Front desk', ['Front desk', 'No-show list'], 'Front desk'],
     ['Doctor', ['Doctor'], 'Next patient'],
   ] as const) {
     await demoSignIn(page, label)
@@ -671,6 +671,8 @@ test('S18 AI Governance: cost, quality, safety, change and test traffic', async 
   for (const section of ['Cost', 'Quality', 'Safety', 'Change and accountability', 'Test traffic'])
     await expect(page.getByRole('heading', { name: section, level: 2 })).toBeVisible()
   await expect(page.getByText('next_step.v6')).toBeVisible()
+  await expect(page.getByText('Last changed by Demo-day seed at', { exact: false })).toBeVisible() // model order
+  await expect(page.getByText('Last changed by Admin (admin@demo-hospital.test) at', { exact: false })).toBeVisible()
   await expect(page.getByText('W-02: routing_top1 (expires 2026-12-31, owner project owner)')).toBeVisible()
   await expect(page.getByText('Today: 12')).toBeVisible()
   await expect(page.getByRole('table', { name: 'Eval history (latest scores per gate)' })).toBeVisible()
@@ -703,6 +705,18 @@ test('S19 no-show list: reasons, action, and "simple rules in use"', async ({ pa
   await expect(page.getByText('Send a reminder (SMS or call) today.')).toBeVisible()
   await expect(page.getByText('Contacted so far: 1 of 2 high-risk patients.')).toBeVisible()
   await checkScreen(page, info, 'S19-manager-noshow', 'staff')
+})
+
+test('S19c front desk opens the no-show list from its menu and ticks "Done"', async ({ page }, info) => {
+  const sent = await mockStaffApi(page)
+  await demoSignIn(page, 'Front desk')
+  await expect(page).toHaveURL(/\/staff\/desk$/) // still lands on the Front desk
+  await openPage(page, 'No-show list')
+  await expect(page.getByRole('heading', { name: 'High-risk tomorrow', level: 1 })).toBeVisible()
+  await page.getByRole('checkbox', { name: 'Done: Kiran Bose was contacted' }).check()
+  await expect(page.getByText('Contacted so far: 2 of 2 high-risk patients.')).toBeVisible()
+  expect(sent['/api/manager/noshow/h1/contacted']).toEqual([{ done: true }])
+  await checkScreen(page, info, 'S19c-front-desk-noshow', 'staff')
 })
 
 test('S19b no-show list: the "Done" tick counts contacted patients and can be undone', async ({ page }, info) => {
@@ -783,7 +797,9 @@ test('S22 admin settings: kill switch and model switch need a reason and show th
   await expect(page.getByText('Saved and written to the audit log.')).toBeVisible()
   await expect(page.getByText('The kill switch is ON. The kiosk uses the fixed questionnaire.')).toBeVisible()
   expect(sent['/api/admin/kill-switch']).toEqual([{ on: true, reason: 'AI provider outage' }])
-  await expect(page.getByText(/Last changed by admin at/).first()).toBeVisible()
+  // A readable name (role and email), never the raw user id.
+  await expect(page.getByText(`Last changed by Admin (${EMAIL.admin}) at`, { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('a1b2c3d4-uuid', { exact: false })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Use openai/gpt-6-luna first' }).click()
   const model = page.getByRole('dialog', { name: 'Try openai/gpt-6-luna first?' })

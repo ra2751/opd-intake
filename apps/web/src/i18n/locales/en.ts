@@ -150,6 +150,8 @@ export const en = {
     signedInAs: 'Signed in as {{who}}',
     signOut: 'Sign out',
     nav: 'Staff pages',
+    seed: 'Demo-day seed',
+    whoWithEmail: '{{role}} ({{email}})',
     roles: {
       front_desk: 'Front desk',
       doctor: 'Doctor',

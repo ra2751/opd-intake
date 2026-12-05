@@ -127,8 +127,24 @@ export const GOVERNANCE = {
     models: { primary: 'anthropic/claude-haiku-5-5', fallback: 'openai/gpt-6-luna', first: 'anthropic/claude-haiku-5-5' },
     kill_switch: false,
     last_changes: {
-      kill_switch: { at: '2026-12-04T09:40:00+05:30', by: 'admin@demo-hospital.test', role: 'admin', before: { kill_switch: true }, after: { kill_switch: false, reason: 'Provider back' } },
-      model_switch: null,
+      kill_switch: {
+        at: '2026-12-04T09:40:00+05:30',
+        by: '22bda966-43d5-49af-ac35-6a42fc80960c',
+        by_email: 'admin@demo-hospital.test',
+        seed: false,
+        role: 'admin',
+        before: { kill_switch: true },
+        after: { kill_switch: false, reason: 'Provider back', by_email: 'admin@demo-hospital.test' },
+      },
+      model_switch: {
+        at: '2026-12-04T07:00:00+05:30',
+        by: 'demo-day-seed',
+        by_email: null,
+        seed: true,
+        role: 'admin',
+        before: { kill_switch: false, active_model: 'openai/gpt-6-luna' },
+        after: { kill_switch: false, active_model: 'anthropic/claude-haiku-5-5', reason: 'fresh demo morning' },
+      },
     },
     last_eval: { ...RUN('2026-12-04-1511-real-9a4f745b1874.md', '2026-12-04 15:11', '9a4f745b1874', true), gates: null },
     waivers: [

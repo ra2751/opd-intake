@@ -270,7 +270,9 @@ export interface Rate {
 
 export interface AuditChange {
   at: string
-  by: string
+  by: string // the raw user id: never shown; use the role, email or seed flag below
+  by_email: string | null
+  seed: boolean
   role: string
   before: Record<string, unknown> | null
   after: Record<string, unknown> | null

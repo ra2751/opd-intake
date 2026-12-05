@@ -1,5 +1,5 @@
-"""Manager endpoints: no-show risk (T10). Roles: manager, admin; the "Done" tick (T12 step 2c)
-also front desk."""
+"""Manager endpoints: no-show risk (T10). Scoring: manager, admin. The high-risk list and its
+"Done" tick (T12 step 2c): also the front desk, who make the reminder calls."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _engine(request: Request) -> AsyncEngine:
 
 @router.get("/noshow/high-risk")
 async def high_risk(
-    request: Request, _actor: Manager, day: Annotated[date | None, Query(alias="date")] = None
+    request: Request, _actor: Contacter, day: Annotated[date | None, Query(alias="date")] = None
 ) -> dict[str, Any]:
     """High-risk appointments for a day (default tomorrow), with top-3 reasons and a reminder
     suggestion. Reads stored scores; POST /noshow/score scores the day first."""

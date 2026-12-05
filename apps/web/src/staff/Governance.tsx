@@ -4,7 +4,7 @@ import { CircleCheck, TriangleAlert } from 'lucide-react'
 
 import type { AuditChange, EvalSummary, ExamVerdict, GateFromReport } from './api'
 import { LoadState, PageLink, ReportLinks, Section, SimulatedBadge, StatCard } from './board'
-import { pct, rupees, useBoard } from './boardData'
+import { pct, rupees, useBoard, useWho } from './boardData'
 import { dateTimeIST, dayMonth } from './format'
 import { Badge, PageTitle } from './ui'
 
@@ -233,11 +233,12 @@ function Item({ term, children }: { term: string; children: React.ReactNode }) {
 
 function Changed({ change }: { change: AuditChange | null }) {
   const { t } = useTranslation()
+  const who = useWho()
   return (
     <span className="text-base text-ink-muted">
       {change
         ? t('governance.lastChange', {
-            by: change.by,
+            by: who(change),
             at: dateTimeIST(change.at),
           })
         : t('governance.neverChanged')}

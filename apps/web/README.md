@@ -37,8 +37,8 @@ npm run e2e:walkthroughs # against the local API on a fresh demo morning (local 
                          # (high priority) -> seen -> next; emergency acknowledge -> resolve;
                          # undo no-show; kill switch on -> the kiosk uses the fixed
                          # questionnaire -> off (audited); model switch (audited); reviewer
-                         # marks a queued case; manager views each dashboard; manager ticks
-                         # "Done" on the no-show list and undoes it
+                         # marks a queued case; manager views each dashboard; front desk
+                         # ticks "Done" on the no-show list and undoes it
 ```
 
 Screenshots and accessibility results go to `e2e-output/` (not committed). The devserver and
@@ -66,7 +66,7 @@ after `make test` (it seeds the demo patients when it starts).
 - `src/staff/router.ts`: a tiny path router (no dependency). Staff URLs never carry patient data.
 - `src/staff/guard.ts`: which role opens which page, and the menu. Manager: Dashboard, AI
   Governance, No-show list, Learning, Front desk. Admin: the same plus Settings. Front desk: Front
-  desk. Doctor: Doctor. Each role lands on its first menu page (manager and admin: the Dashboard).
+  desk, No-show list (the desk makes the reminder calls). Doctor: Doctor. Each role lands on its first menu page (manager and admin: the Dashboard).
   Another role gets "This page is not for your role", and the API refuses it too.
 - `src/staff/auth.tsx`: the sign-in token is kept in memory only (no browser storage, no cookies);
   it is dropped on sign-out, at expiry, and on any 401.

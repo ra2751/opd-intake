@@ -10,7 +10,7 @@ Every change writes app.audit_log with the before and after values and the admin
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -18,6 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.auth.roles import Actor
 from app.config import configured_models
 from app.learning.queue import audit
+
+SEED_ACTOR: Final[str] = "demo-day-seed"  # `make demo-day` writes its audit rows as this actor
+# The setting each change history follows: its own action, plus a demo-day reset that changed it.
+_FIELDS: Final[dict[str, str]] = {"kill_switch": "kill_switch", "model_switch": "active_model"}
 
 
 class SettingsError(Exception):
@@ -41,26 +45,34 @@ async def _current(conn: AsyncConnection) -> dict[str, Any]:
 
 
 async def last_changes(conn: AsyncConnection) -> dict[str, dict[str, Any] | None]:
-    """The latest kill-switch and model-switch audit rows: who, when, what and why."""
+    """The latest change to the kill switch and to the model order: who, when, what and why.
+    A demo-day reset that changed the setting counts too. `by_email` (staff email, stored with
+    the change) and `seed` (written by `make demo-day`) let the screen show a readable name
+    instead of the raw user id."""
     out: dict[str, dict[str, Any] | None] = {}
-    for action in ("kill_switch", "model_switch"):
+    for action, field in _FIELDS.items():
         row = (
             (
                 await conn.execute(
                     text(
                         "SELECT at, actor_id, role, before, after FROM app.audit_log "
-                        "WHERE action = :a ORDER BY at DESC, id DESC LIMIT 1"
+                        "WHERE action = :a OR (action = 'settings_reset' "
+                        "AND before -> :f IS DISTINCT FROM after -> :f) "
+                        "ORDER BY at DESC, id DESC LIMIT 1"
                     ),
-                    {"a": action},
+                    {"a": action, "f": field},
                 )
             )
             .mappings()
             .first()
         )
+        after = row["after"] or {} if row else {}
         out[action] = (
             {
                 "at": row["at"].isoformat(),
                 "by": row["actor_id"],
+                "by_email": after.get("by_email"),
+                "seed": row["actor_id"] == SEED_ACTOR,
                 "role": row["role"],
                 "before": row["before"],
                 "after": row["after"],
@@ -104,7 +116,8 @@ async def set_kill_switch(
     await conn.execute(text("UPDATE app.settings SET kill_switch = :on WHERE id = 1"), {"on": on})
     await audit(
         conn, actor, "kill_switch", "settings", "1",
-        {"kill_switch": before["kill_switch"]}, {"kill_switch": on, "reason": reason},
+        {"kill_switch": before["kill_switch"]},
+        {"kill_switch": on, "reason": reason, "by_email": actor.email},
     )  # fmt: skip
     return await get_settings(conn)
 
@@ -119,6 +132,7 @@ async def set_model(conn: AsyncConnection, actor: Actor, model: str, reason: str
     await conn.execute(text("UPDATE app.settings SET active_model = :m WHERE id = 1"), {"m": model})
     await audit(
         conn, actor, "model_switch", "settings", "1",
-        {"active_model": before}, {"active_model": model, "reason": reason},
+        {"active_model": before},
+        {"active_model": model, "reason": reason, "by_email": actor.email},
     )  # fmt: skip
     return await get_settings(conn)

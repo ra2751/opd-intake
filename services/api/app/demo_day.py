@@ -49,12 +49,12 @@ from app.auth.roles import Actor
 from app.config import PRIMARY_MODEL, read_env
 from app.db.session import make_engine
 from app.learning.queue import audit
+from app.manager.settings import SEED_ACTOR
 from app.ml.store import active_scorer, score_day
 from app.questions.bank import load_bank
 from app.safety.rules import UNSURE_SIGN_ID, load_rules
 from app.staff.console import IST, day_bounds, ist_today
 
-SEED_ACTOR: Final[str] = "demo-day-seed"
 DESK_WHO: Final[str] = "frontdesk@demo-hospital.test (front desk)"
 DOCTOR_WHO: Final[str] = "doctor@demo-hospital.test (doctor)"
 LOCAL_HOSTS: Final[frozenset[str]] = frozenset({"localhost", "127.0.0.1", "::1"})

@@ -347,7 +347,9 @@ test('W8 manager views each dashboard after the walkthroughs', async ({ page }, 
   await checkScreen(page, info, 'W8a-dashboard', 'walkthroughs-staff')
   await openPage(page, 'AI Governance')
   await expect(page.getByRole('heading', { name: 'Change and accountability', level: 2 })).toBeVisible()
-  await expect(page.getByText(/Last changed by .* at/).first()).toBeVisible() // W5 and W6 audit
+  // W5 and W6 audit, with a readable name: the role and email, never the raw user id.
+  await expect(page.getByText(/Last changed by Admin \(admin@demo-hospital\.test\) at/).first()).toBeVisible()
+  await expect(page.getByText(/Last changed by [0-9a-f]{8}-/)).toHaveCount(0)
   await checkScreen(page, info, 'W8b-governance', 'walkthroughs-staff')
   await openPage(page, 'No-show list')
   await expect(page.getByRole('heading', { name: 'High-risk tomorrow', level: 1 })).toBeVisible()
@@ -357,8 +359,8 @@ test('W8 manager views each dashboard after the walkthroughs', async ({ page }, 
   await checkScreen(page, info, 'W8d-learning', 'walkthroughs-staff')
 })
 
-test('W9 manager ticks "Done" on the no-show list; the count goes up and comes back down', async ({ page, request }, info) => {
-  await signIn(page, 'Manager')
+test('W9 front desk (who makes the reminder calls) ticks "Done" on the no-show list, then undoes it', async ({ page, request }, info) => {
+  await signIn(page, 'Front desk')
   await openPage(page, 'No-show list')
   const count = page.getByText(/^Contacted so far: \d+ of \d+ high-risk patients\.$/)
   await expect(count).toBeVisible()

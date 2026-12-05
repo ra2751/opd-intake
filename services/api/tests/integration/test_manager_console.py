@@ -25,7 +25,7 @@ from app.llm.gateway import Gateway
 from app.main import create_app
 from app.manager.reports import parse_report
 from app.staff.console import IST
-from tests.test_auth import verifier
+from tests.test_auth import token, verifier
 
 pytestmark = [pytest.mark.integration]
 
@@ -129,6 +129,7 @@ def _audit(url: str, action: str) -> list[dict[str, Any]]:
         ("/api/governance/metrics", {"manager", "admin"}),
         ("/api/governance/reports/model-card", {"manager", "admin"}),
         ("/api/admin/settings", {"admin"}),
+        ("/api/manager/noshow/high-risk", {"front_desk", "manager", "admin"}),  # desk calls
     ],
 )
 def test_each_role_opens_only_its_views(client: httpx.Client, path: str, allowed: set[str]) -> None:
@@ -219,8 +220,9 @@ def test_kill_switch_is_audited_and_refuses_a_repeat(
     last = _audit(migrated_test_db, "kill_switch")[-1]
     assert last["actor_id"] == "admin-1" and last["role"] == "admin"
     assert last["before"] == {"kill_switch": False}
-    assert last["after"] == {"kill_switch": True, "reason": "AI provider outage"}
-    assert on.json()["last_changes"]["kill_switch"]["by"] == "admin-1"
+    assert last["after"] == {"kill_switch": True, "reason": "AI provider outage", "by_email": None}
+    change = on.json()["last_changes"]["kill_switch"]
+    assert change["by"] == "admin-1" and change["seed"] is False
     again = client.post("/api/admin/kill-switch", json={"on": True, "reason": "again"},
                         headers=ADMIN)  # fmt: skip
     assert again.status_code == 409
@@ -245,7 +247,7 @@ def test_model_switch_is_audited_and_only_allows_the_configured_models(
                         headers=ADMIN)  # fmt: skip
     assert moved.status_code == 200 and moved.json()["active_model"] == target
     last = _audit(migrated_test_db, "model_switch")[-1]
-    assert last["after"] == {"active_model": target, "reason": "latency test"}
+    assert last["after"] == {"active_model": target, "reason": "latency test", "by_email": None}
     assert last["before"] == {"active_model": settings["active_model"]}
     back = client.post("/api/admin/model", json={"model": settings["active_model"],
                        "reason": "back"}, headers=ADMIN)  # fmt: skip
@@ -472,3 +474,35 @@ def test_the_high_risk_list_says_which_were_contacted(client: httpx.Client) -> N
     found = client.get("/api/manager/noshow/high-risk", headers=MANAGER).json()
     assert found["contacted"] == sum(1 for i in found["high_risk"] if i["contacted"])
     assert all("contacted" in i for i in found["high_risk"])
+
+
+# ---- "Last changed by": a readable name, never the raw user id ----
+
+
+def test_a_signed_in_admin_change_carries_the_email_and_a_demo_reset_is_the_seed(
+    client: httpx.Client, migrated_test_db: str
+) -> None:
+    signed_in = {"Authorization": f"Bearer {token('admin', email='admin@demo-hospital.test')}"}
+    start = client.get("/api/admin/settings", headers=ADMIN).json()
+    flip = not start["kill_switch"]
+    changed = client.post("/api/admin/kill-switch", json={"on": flip, "reason": "name test"},
+                          headers=signed_in)  # fmt: skip
+    assert changed.status_code == 200
+    who = changed.json()["last_changes"]["kill_switch"]
+    assert who["by_email"] == "admin@demo-hospital.test" and who["role"] == "admin"
+    assert who["seed"] is False
+    # `make demo-day` puts the setting back as the seed: that change is shown as the seed's.
+    _run(_exec(
+        migrated_test_db,
+        "INSERT INTO app.audit_log (actor_id, role, action, entity, entity_id, before, after) "
+        "VALUES ('demo-day-seed', 'admin', 'settings_reset', 'settings', '1', "
+        "CAST(:b AS jsonb), CAST(:a AS jsonb))",
+        {"b": f'{{"kill_switch": {str(flip).lower()}, "active_model": "x"}}',
+         "a": f'{{"kill_switch": {str(start["kill_switch"]).lower()}, "active_model": "x"}}'},
+    ))  # fmt: skip
+    _run(_exec(migrated_test_db, "UPDATE app.settings SET kill_switch = :k",
+               {"k": start["kill_switch"]}))  # fmt: skip
+    after = client.get("/api/admin/settings", headers=ADMIN).json()["last_changes"]
+    assert after["kill_switch"]["seed"] is True and after["kill_switch"]["by_email"] is None
+    # The reset did not change the model order, so the model's last change is not the seed's.
+    assert after["model_switch"] is None or after["model_switch"]["seed"] is False
